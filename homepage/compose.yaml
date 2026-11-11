@@ -1,0 +1,5 @@
+name: ${HOMEPAGE_PROJECT_NAME:-chen-homepage}
+include:
+  - path: ../docker-compose.yml
+    project_directory: ..
+    env_file: ../.env

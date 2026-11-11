@@ -1,8 +1,15 @@
-# Ignore Astro files
-*.astro
-
-# Ignore node_modules directory
-node_modules/
-
-# Ignore build output
-dist/
+.git
+node_modules
+**/node_modules
+.astro
+dist
+.env
+.env.*
+homepage/.env
+homepage/.env.*
+!homepage/.env.example
+homepage/.local
+homepage/content
+homepage/storage
+homepage/config/publish.json
+homepage/test

@@ -11,7 +11,14 @@
     "astro": "astro",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "homepage:setup": "npm --prefix homepage run setup",
+    "homepage:dev": "npm --prefix homepage run dev",
+    "homepage:start": "npm --prefix homepage start",
+    "homepage:check": "npm --prefix homepage run build",
+    "homepage:test": "npm --prefix homepage test",
+    "homepage:source": "npm --prefix homepage run source:index",
+    "homepage:publisher": "npm --prefix homepage run publisher"
   },
   "dependencies": {
     "@astrojs/mdx": "^5.0.4",

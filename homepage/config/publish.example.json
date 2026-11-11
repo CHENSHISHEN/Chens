@@ -1,0 +1,11 @@
+{
+  "vault": "../../../Obsidian0-Knowledge/Mybase",
+  "root": "wiki",
+  "attachmentRoots": [
+    "assets"
+  ],
+  "include": [],
+  "directories": [],
+  "output": "../content",
+  "state": "../.local/publisher-state.json"
+}

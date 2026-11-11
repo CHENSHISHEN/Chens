@@ -1,9 +1,36 @@
+name: ${HOMEPAGE_PROJECT_NAME:-chen-homepage}
 services:
-  app:
-    image: node:lts
+  homepage:
+    build: .
+    image: chen-homepage:local
+    restart: unless-stopped
+    init: true
+    env_file: homepage/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4310
+      DATA_DIR: /app/storage
+      CONTENT_DIR: /app/content
     ports:
-      - 4321:4321
-    working_dir: /app
-    command: pnpm run dev -- --host 0.0.0.0
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-4310}:4310"
     volumes:
-      - ./:/app
+      - homepage-data:/app/storage
+      - type: bind
+        source: ./homepage/content
+        target: /app/content
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+volumes:
+  homepage-data:
+    name: ${HOMEPAGE_DATA_VOLUME:-chen-homepage-data}
+    external: true

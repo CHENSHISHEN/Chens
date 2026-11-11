@@ -1,0 +1,7 @@
+node_modules/
+.env
+.local/
+content/
+storage/
+playwright-report/
+config/publish.json
