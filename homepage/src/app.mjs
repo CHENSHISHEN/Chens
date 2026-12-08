@@ -8,6 +8,11 @@ import { fail, text, choice, integer, boolean } from './common.mjs';
 import { readSourceIndex } from './source-index.mjs';
 import {GitHubSource} from './github-source.mjs';
 import * as views from './views.mjs';
+import {SyncJobs} from './jobs.mjs';
+import {publicAssets,compressText} from './assets.mjs';
+import {GitHubProjects} from './github-projects.mjs';
+import {SourceSelection} from './source-selection.mjs';
+import {assetDenial} from './asset-policy.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicUser = user => user ? { id:user.id, username:user.username, role:user.role } : null;
@@ -20,6 +25,9 @@ function href(value) {
 export async function createApp(config) {
   const store = new Store(config.database);
   const github=new GitHubSource(store,{token:config.githubToken||'',fetchImpl:config.githubFetch||fetch,now:config.now||Date.now});
+  const jobs=new SyncJobs(store,{now:config.now||Date.now});
+  const projects=new GitHubProjects(store,{owner:config.projectsOwner,fetchImpl:config.projectsFetch||fetch,now:config.now||Date.now});
+  const selection=new SourceSelection(store,github);
   try { await store.bootstrap(config.adminUsername,config.adminPassword); } catch (error) { store.close(); throw error; }
   const dummyPassword = await passwordHash('nonexistent-user-password');
   const origin = new URL(config.publicUrl).origin;
@@ -34,15 +42,19 @@ export async function createApp(config) {
     if (secure) res.set('Strict-Transport-Security','max-age=31536000');
     next();
   });
-  app.use('/assets',express.static(path.join(here,'../public'),{ dotfiles:'deny',index:false }));
-  const fonts=path.join(here,'../node_modules/@fontsource-variable/noto-sans-sc');
-  app.get('/fonts/noto-sans-sc.css',(req,res)=>res.sendFile(path.join(fonts,'index.css')));
-  app.use('/fonts/files',express.static(path.join(fonts,'files'),{dotfiles:'deny',index:false}));
+  const assets=publicAssets(app,here);
+  app.use((req,res,next)=>{
+    const start=performance.now();const writeHead=res.writeHead;
+    res.writeHead=function(...args){if(!res.headersSent)res.setHeader('Server-Timing',`app;dur=${(performance.now()-start).toFixed(1)}`);return writeHead.apply(this,args);};
+    next();
+  });
+  app.use(compressText);
+  app.use(['/api/admin/source/selection','/api/admin/source/permissions'],express.json({limit:'768kb'}));
   app.use(express.json({ limit:'64kb' }));
   app.use((req,res,next) => {
     req.token = /(?:^|;\s*)workbench_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     req.user = store.session(req.token);
-    req.ctx = { user:req.user,store,githubInfo:()=>github.info(),sourceIndex:()=>github.enabled()?github.catalog():readSourceIndex(config.contentDir) };
+    req.ctx = { user:req.user,store,assets,theme:/(?:^|;\s*)theme=(light|dark)(?:;|$)/.exec(req.headers.cookie || '')?.[1] || 'dark',githubInfo:()=>{const info=github.info();return {...info,status:jobs.latest()||info.status};},sourceIndex:()=>github.enabled()?github.catalog():readSourceIndex(config.contentDir) };
     // The pointer is tiny; each request can observe a newly exported snapshot without a rebuild.
     store.importContent(config.contentDir);
     next();
@@ -79,24 +91,26 @@ export async function createApp(config) {
   });
   app.get('/api/articles',async (req,res) => {
     const query = req.query.q === undefined ? '' : text(req.query.q,200);
-    await github.prepare(req.user,{query});
-    const articles = store.articles(req.user,{query});
-    res.json(articles.map(a => ({id:a.id,title:a.title,topic:a.topic,tags:a.tags,summary:views.summary(a.body),kind:a.kind,updated:a.updated})));
+    const result=store.articlePage(req.user,{query,page:pageNumber(req.query.page)});
+    res.set({'X-Total-Count':String(result.total),'X-Page':String(result.page),'X-Total-Pages':String(result.pages)});
+    res.json(result.items.map(a => ({id:a.id,title:a.title,topic:a.topic,tags:a.tags,summary:a.summary,kind:a.kind,updated:a.updated})));
   });
-  app.get('/api/admin/status',admin,(req,res) => res.json(github.enabled()?{provider:'github',...github.status}:store.syncStatus));
-  app.get('/api/admin/source',admin,async(req,res)=>{
-    if(github.enabled())await github.refresh();
+  app.get('/api/admin/status',admin,(req,res) => res.json(github.enabled()?{ok:true,provider:'github',job:jobs.latest()}:store.syncStatus));
+  app.get('/api/admin/source',admin,(req,res)=>{
     res.json(github.enabled()?github.catalog():readSourceIndex(config.contentDir));
   });
   app.get('/api/admin/github',admin,(req,res)=>res.json(github.info()));
-  app.post('/api/admin/github',admin,async(req,res)=>res.json(await github.connect(req.body)));
-  app.post('/api/admin/github/refresh',admin,async(req,res)=>{await github.refresh(true);res.json(github.catalog());});
-  app.post('/api/admin/sync',admin,async(req,res) => {if(github.enabled()){await github.refresh(true);res.json(github.status);}else{store.importContent(config.contentDir);res.json(store.syncStatus);} });
+  app.get('/api/admin/source/tree',admin,(req,res)=>res.json(selection.snapshot()));
+  app.patch('/api/admin/source/selection',admin,(req,res)=>res.json(selection.save(req.body)));
+  app.patch('/api/admin/source/permissions',admin,(req,res)=>res.json(selection.save(req.body,{permissions:true})));
+  app.post('/api/admin/github',admin,async(req,res)=>{const index=await github.connect(req.body);res.json({...index,job:jobs.enqueue()});});
+  app.post('/api/admin/github/refresh',admin,(req,res)=>res.status(202).json({ok:true,job:jobs.enqueue()}));
+  app.post('/api/admin/sync',admin,(req,res) => {if(github.enabled())res.status(202).json({ok:true,job:jobs.enqueue()});else{store.importContent(config.contentDir);res.json(store.syncStatus);} });
   app.patch('/api/admin/articles/:id',admin,async(req,res) => {
     const article=store.article(req.params.id);if (!article) fail('文章不存在',404);
     const {published,access,kind,position} = req.body;
     boolean(published);choice(access,['public','members','admin']);choice(kind,['knowledge','blog']);integer(position);
-    if(published&&article.provider==='github')await github.hydrate(article,req.user);
+    if(published&&article.provider==='github'&&!article.ready)fail('文章正在同步，准备完成后才能展示',409);
     store.db.prepare('UPDATE articles SET published=?,access=?,kind=?,position=? WHERE id=?').run(boolean(published),choice(access,['public','members','admin']),choice(kind,['knowledge','blog']),integer(position),req.params.id);
     res.json({ok:true});
   });
@@ -118,15 +132,15 @@ export async function createApp(config) {
     res.json({ok:true});
   });
   app.post('/api/admin/users',admin,async (req,res) => { await store.createUser(req.body.username,req.body.password,choice(req.body.role,['admin','member'])); res.json({ok:true}); });
-  app.get('/',async(req,res) => {await github.prepare(req.user,{limit:8});res.send(views.home(req.ctx));});
+  app.get('/',(req,res) => res.send(views.home(req.ctx)));
   for (const [route,kind] of [['/knowledge',''],['/blog','blog']]) app.get(route,async(req,res) => {
-    const options={kind,query:req.query.q===undefined?'':text(req.query.q,200),topic:req.query.topic===undefined?'':text(req.query.topic,200)};
-    await github.prepare(req.user,options);res.send(views.listing(req.ctx,options));
+    const options={kind,query:req.query.q===undefined?'':text(req.query.q,200),topic:req.query.topic===undefined?'':text(req.query.topic,200),page:pageNumber(req.query.page)};
+    res.send(views.listing(req.ctx,options));
   });
   app.get('/notes/:id',async(req,res) => {
     let article = store.article(req.params.id);
     if (!store.canRead(article,req.user)) fail('文章不存在或无权访问',404);
-    if(article.provider==='github')article=await github.hydrate(article,req.user);
+    if(!article.ready)fail('文章正在同步，请稍后再试',503);
     res.send(views.note(req.ctx,article));
   });
   app.get('/media/:articleId/:assetId',async(req,res) => {
@@ -134,17 +148,21 @@ export async function createApp(config) {
     if (!store.canRead(article,req.user)) fail('附件不存在或无权访问',404);
     const asset = article.provider==='github'?await github.media(article,req.params.assetId,req.user):store.db.prepare('SELECT a.* FROM assets a JOIN article_assets r ON r.asset_id=a.id WHERE a.id=? AND r.article_id=?').get(req.params.assetId,article.id);
     if (!asset) fail('附件不存在或无权访问',404);
+    // GitHub 附件已在 github.media() 内按禁发名单判断；快照附件在这里按文件名判断。
+    if (article.provider!=='github' && assetDenial({path:asset.name})) fail('附件不存在或无权访问',404);
     res.set('Content-Disposition',`${asset.mime.startsWith('image/') ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(asset.name)}`);
     res.type(asset.mime).send(Buffer.from(asset.bytes));
   });
   app.get('/login',(req,res) => req.user ? res.redirect(req.user.role === 'admin' ? '/admin' : '/') : res.send(views.login(req.ctx)));
-  app.get('/admin',(req,res) => { if (!req.user) return res.redirect('/login'); if (req.user.role !== 'admin') fail('需要管理员权限',403); res.send(views.admin(req.ctx)); });
-  app.get('/admin/source',admin,async(req,res)=>{if(github.enabled())try{await github.refresh();}catch{}res.send(views.source(req.ctx));});
+  const adminOptions=req=>({page:pageNumber(req.query.page),query:req.query.q===undefined?'':text(req.query.q,200)});
+  app.get('/admin',(req,res) => { if (!req.user) return res.redirect('/login'); if (req.user.role !== 'admin') fail('需要管理员权限',403); res.send(views.admin(req.ctx,adminOptions(req))); });
+  app.get('/admin/source',admin,(req,res)=>res.send(views.source(req.ctx,adminOptions(req))));
   app.get('/workspace',(req,res)=>{
     if (req.user?.role !== 'admin') fail('页面不存在',404);
     res.send(views.workspace(req.ctx));
   });
-  for (const kind of ['projects','tools','about']) app.get('/'+kind,(req,res) => res.send(views.simple(req.ctx,kind)));
+  app.get('/projects',(req,res)=>res.send(views.projects(req.ctx,projects.page(pageNumber(req.query.page)))));
+  for (const kind of ['tools','about']) app.get('/'+kind,(req,res) => res.send(views.simple(req.ctx,kind)));
   app.use((req,res) => res.status(404).send(views.errorPage(req.ctx,404,'页面不存在')));
   app.use((error,req,res,next) => {
     if (res.headersSent) return next(error);
@@ -154,5 +172,7 @@ export async function createApp(config) {
     if (req.path.startsWith('/api/')) res.status(status).json({error:message});
     else res.status(status).send(views.errorPage(req.ctx || {store,user:null},status,message));
   });
-  return { app,store,github };
+  return { app,store,github,jobs,projects };
 }
+
+function pageNumber(value){if(value===undefined)return 1;if(typeof value!=='string'||!/^\d{1,8}$/.test(value)||Number(value)<1)fail('页码须为正整数');return Number(value);}

@@ -7,6 +7,7 @@ import {createPublisherApp} from '../src/publisher-app.mjs';
 import { chromium } from '@playwright/test';
 import { createApp } from '../src/app.mjs';
 import { catalog, exportContent } from '../src/publisher.mjs';
+import { sourceKey } from '../src/github-source.mjs';
 
 const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'workbench-browser-'));
 const port=Number(process.env.QA_PORT || 14310);
@@ -15,36 +16,40 @@ const url=`http://127.0.0.1:${port}`;
 const config={vault:path.resolve('example'),root:'wiki',attachmentRoots:['assets'],output:path.join(temporary,'content'),state:path.join(temporary,'state.json')};
 config.include=catalog(config).map(n=>n.source);
 exportContent(config);
-const {app,store}=await createApp({database:path.join(temporary,'storage','qa.sqlite'),contentDir:config.output,publicUrl:url,adminUsername:'tester',adminPassword:'isolated-browser-test-password'});
+const {app,store,github,jobs,projects}=await createApp({database:path.join(temporary,'storage','qa.sqlite'),contentDir:config.output,publicUrl:url,adminUsername:'tester',adminPassword:'isolated-browser-test-password',githubFetch:async()=>{throw new Error('Browser fixtures must never contact GitHub');},projectsOwner:'fixture',projectsFetch:async()=>new Response(JSON.stringify(Array.from({length:25},(_,i)=>({id:i+1,name:`public-project-${i}`,owner:{login:'fixture'},private:false,description:'公开项目与中文简介',language:'JavaScript',stargazers_count:i,forks_count:2,pushed_at:new Date(Date.UTC(2026,0,i+1)).toISOString()}))))});
 store.importContent(config.output);
 store.db.prepare("UPDATE articles SET published=1,access='public'").run();
 const publishFile=path.join(temporary,'publish.json');
 fs.writeFileSync(publishFile,JSON.stringify({...config,include:[]}));
 const publisher=createPublisherApp({filename:publishFile,origin:`http://127.0.0.1:${publisherPort}`});
+const errors=[];const fontRequests=[];
 let browser;
 try {
   browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE} : {})});
   const context=await browser.newContext({viewport:{width:1440,height:1080}});
   async function attach(context){
+    context.on('page',page=>{page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/fonts/'))fontRequests.push(request.url());});});
     await context.route('**/*',async route=>{
       const request=route.request();const target=new URL(request.url());
       const handler=target.port === String(publisherPort) ? publisher : target.port === String(port) ? app : null;
       if(!handler)return route.abort();
       const response=await memoryRequest(handler,request.url(),{method:request.method(),headers:await request.allHeaders(),body:request.postDataBuffer()});
-      await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
+      try{await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});}
+      catch(error){if(!/Route is already handled|Target page, context or browser has been closed/.test(error.message))throw error;}
     });
   }
   await attach(context);
   const page=await context.newPage();
-  const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const overflow=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'页面横向溢出：'+page.url());
-  await page.goto(url);await page.locator('.note-card').first().waitFor();assert.equal(await page.locator('.note-card').count(),3);await overflow();
+  await page.goto(url);await page.locator('.space-post').first().waitFor();assert.equal(await page.locator('.space-post').count(),3);await overflow();
   fs.mkdirSync('.local',{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'.local/qa-desktop.png',fullPage:true});
   await page.goto(url+'/login');await page.getByLabel('用户名',{exact:true}).fill('tester');await page.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await page.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
-  const guest=await browser.newContext();await attach(guest);const guestPage=await guest.newPage();await guestPage.goto(url+'/knowledge');assert.equal(await guestPage.locator('.note-card').count(),2);await guest.close();
-  await row.locator('[name=published]').check();await row.getByRole('button',{name:'保存',exact:true}).click();
+  const guest=await browser.newContext();await attach(guest);const guestPage=await guest.newPage();await guestPage.goto(url+'/knowledge');assert.equal(await guestPage.locator('.space-post').count(),2);await guest.close();
+  await row.locator('[name=published]').check();
+  const restored=page.waitForResponse(response=>response.request().method()==='PATCH'&&new URL(response.url()).pathname.startsWith('/api/admin/articles/')&&response.status()===200);
+  await row.getByRole('button',{name:'保存',exact:true}).click();await restored;
   await page.screenshot({path:'.local/qa-admin.png',fullPage:true});
   await page.goto(url+'/tools');await page.locator('[data-text-tool]').fill('你好 world');assert.equal(await page.locator('[data-char-count]').textContent(),'8');
   await page.locator('[data-json-tool]').fill('{"hello":"world"}');await page.locator('[data-format-json]').click();assert((await page.locator('[data-json-tool]').inputValue()).includes('\n'));
@@ -60,8 +65,122 @@ try {
   await page.screenshot({path:'.local/qa-publisher.png',fullPage:true});
   await page.goto(url+'/admin/source');await page.locator('[data-github-config]').waitFor();assert((await page.locator('[name=repository]').inputValue()).includes('Obsidian-Knowledge'));
   await page.goto(url+'/workspace');assert((await page.locator('h1').textContent()).includes('我的工作台'));
+
+  // A larger, entirely local GitHub fixture exercises real pagination and search.
+  const fixtureSource={repository:'fixture/wiki',ref:'main',root:'wiki',assetRoots:[],cacheSeconds:30};
+  const fixtureKey=sourceKey(fixtureSource);
+  const fixtureNotes=Array.from({length:125},(_,i)=>({id:`browser-note-${String(i).padStart(3,'0')}`,title:`知识检索 ${String(i).padStart(3,'0')}`,topic:i<100?'分页主题':'其他主题',path:`wiki/${i<100?'分页主题':'其他主题'}/${i<3?'子层/更深/':''}${i}.md`,sha:'a'.repeat(40)}));
+  github.apply(fixtureSource,{key:fixtureKey,notes:fixtureNotes,assets:[]});
+  const prepareArticle=store.db.prepare("UPDATE articles SET body=?,summary=?,ready=1,content_sha=source_sha,published=1,access='public',updated='2026-11-11T00:00:00.000Z' WHERE id=?");
+  store.db.exec('BEGIN');
+  try{for(const article of fixtureNotes)prepareArticle.run('知识检索正文，支持中文短词和分页。','知识检索摘要',article.id);store.db.exec('COMMIT');}
+  catch(error){store.db.exec('ROLLBACK');throw error;}
+  store.db.prepare("UPDATE articles SET ready=0,published=0 WHERE id='browser-note-124'").run();
+  await page.goto(url+'/knowledge');assert.equal(await page.locator('.space-post').count(),24);
+  const firstPage=await page.locator('.space-post .post-main-link').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
+  await page.getByRole('link',{name:'下一页 →',exact:true}).click();assert.equal(await page.locator('.space-post').count(),24);
+  const secondPage=await page.locator('.space-post .post-main-link').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
+  assert.equal(firstPage.filter(id=>secondPage.includes(id)).length,0);assert.equal(new URL(page.url()).searchParams.get('page'),'2');
+  const filtered=new URL('/knowledge',url);filtered.searchParams.set('q','知识检索');filtered.searchParams.set('topic','分页主题');
+  await page.goto(filtered.href);assert.equal(await page.locator('.space-post').count(),24);
+  await page.getByRole('link',{name:'下一页 →',exact:true}).click();
+  const filteredPage=new URL(page.url());assert.equal(filteredPage.searchParams.get('q'),'知识检索');assert.equal(filteredPage.searchParams.get('topic'),'分页主题');assert.equal(filteredPage.searchParams.get('page'),'2');
+  assert((await page.locator('.filter-bar').innerText()).includes('共 100 篇文章'));
+  await page.goto(url+'/admin/source');assert.equal(await page.locator('[data-source-tree]').count(),0);
+  await page.goto(url+'/admin');
+  const rootCheck=()=>page.locator('[data-directory-select="wiki"]');
+  await rootCheck().waitFor();assert.equal(await rootCheck().isChecked(),false);
+  assert.equal(await page.locator('#articles [data-permission-tree]').count(),1);assert.equal(await page.locator('.space-sidebar .topic-links').count(),0);
+  assert.equal(await page.locator('[data-file-id]').count(),0,'初始只创建目录，不平铺所有文章');
+  await page.locator('[data-directory-toggle="wiki/分页主题"]').click();assert((await page.locator('[data-file-id]').count())<=50);
+  await page.locator('[data-tree-more]').first().getByRole('button').click();assert.equal(await page.locator('[data-file-id]').count(),97);
+  await page.locator('[data-directory-toggle="wiki/分页主题/子层"]').click();
+  await page.locator('[data-directory-toggle="wiki/分页主题/子层/更深"]').click();
+  const leaf=page.locator('[data-file-select="browser-note-000"]');await leaf.check();assert(await rootCheck().evaluate(n=>n.indeterminate));
+  const bulk=page.locator('[data-tree-bulk]');
+  await bulk.locator('[name=access]').selectOption('members');await page.locator('[data-tree-save]').click();
+  await page.locator('[data-tree-status]').filter({hasText:'已保存 1 篇'}).waitFor();
+  assert.equal(store.article('browser-note-000').access,'members');assert.equal(store.article('browser-note-000').published,1);assert.equal(store.article('browser-note-000').kind,'knowledge');assert.equal(await leaf.isChecked(),false);
+  await page.locator('[data-directory-select="wiki/分页主题/子层"]').check();await bulk.locator('[name=access]').selectOption('admin');await page.locator('[data-tree-save]').click();
+  await page.locator('[data-tree-status]').filter({hasText:'已保存 3 篇'}).waitFor();assert.equal(store.db.prepare("SELECT count(*) AS n FROM articles WHERE active=1 AND access='admin'").get().n,3);assert.equal(store.article('browser-note-003').access,'public');
+  await rootCheck().check();await bulk.locator('[name=access]').selectOption('members');await bulk.locator('[name=published]').selectOption('true');await page.locator('[data-tree-save]').click();
+  await page.locator('[data-tree-status]').filter({hasText:'尚未同步完成'}).waitFor();assert.equal(store.article('browser-note-000').access,'admin');
+  await bulk.locator('[name=published]').selectOption('');await page.locator('[data-tree-save]').click();await page.locator('[data-tree-status]').filter({hasText:'已保存 125 篇'}).waitFor();
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM articles WHERE active=1 AND access='members'").get().n,125);assert.equal(store.db.prepare('SELECT sum(published) AS n FROM articles WHERE active=1').get().n,124);
+  await page.getByLabel('筛选文章',{exact:true}).fill('知识检索 124');await page.getByRole('button',{name:'筛选',exact:true}).click();assert.equal(new URL(page.url()).searchParams.get('q'),'知识检索 124');assert.equal(new URL(page.url()).searchParams.has('page'),false);
+  await page.locator('[data-directory-toggle="wiki/其他主题"]').click();assert.equal(await page.locator('[data-file-id]').count(),1);
+  const pendingForm=page.locator('[data-permission-id="browser-note-124"]');assert(await pendingForm.locator('[name=published]').isDisabled());assert.equal(await page.locator('[data-file-select="browser-note-124"]').isDisabled(),false);
+  await pendingForm.locator('[name=access]').selectOption('admin');await pendingForm.getByRole('button',{name:'保存此篇'}).click();await page.locator('[data-tree-status]').filter({hasText:'已保存 1 篇'}).waitFor();assert.equal(store.article('browser-note-124').access,'admin');assert.equal(store.article('browser-note-124').published,0);
+  await rootCheck().check();assert((await page.locator('[data-tree-pending]').innerText()).includes('已选 1 篇'));await bulk.locator('[name=access]').selectOption('public');await page.locator('[data-tree-save]').click();await page.locator('[data-tree-status]').filter({hasText:'已保存 1 篇'}).waitFor();assert.equal(store.article('browser-note-000').access,'members','筛选后的目录选择只修改匹配文章');
+  await page.getByLabel('筛选文章',{exact:true}).fill('');await page.getByRole('button',{name:'筛选',exact:true}).click();await page.locator('[data-directory-toggle="wiki/分页主题"]').click();await overflow();await page.screenshot({path:'.local/qa-permission-tree-desktop.png',fullPage:true});
+  await rootCheck().check();let logoutRequests=0;
+  page.on('request',request=>{if(new URL(request.url()).pathname==='/api/logout')logoutRequests++;});page.once('dialog',dialog=>dialog.dismiss());await page.locator('.header-user [data-logout]').click();assert.equal(logoutRequests,0);assert.equal((await page.evaluate(()=>fetch('/api/session').then(r=>r.json()))).user.role,'admin');await page.locator('[data-tree-revert]').click();
+
+  // Persisted progress is visible on load and completion reloads the page once.
+  const progressJob=jobs.enqueue();store.db.prepare("UPDATE sync_jobs SET state='running',completed=10,total=125 WHERE id=?").run(progressJob.id);
+  await page.goto(url+'/admin');await page.locator('[data-sync-status]').filter({hasText:'10 / 125'}).waitFor();
+  const completedReload=page.waitForEvent('domcontentloaded');
+  store.db.prepare("UPDATE sync_jobs SET state='succeeded',completed=125 WHERE id=?").run(progressJob.id);
+  await completedReload;
+  await page.locator('[data-sync-status]').filter({hasText:'知识库已同步'}).waitFor();
+
+  const dirtyJob=jobs.enqueue();store.db.prepare("UPDATE sync_jobs SET state='running',completed=20,total=125 WHERE id=?").run(dirtyJob.id);
+  await page.reload();await rootCheck().waitFor();await rootCheck().check();
+  store.db.prepare("UPDATE sync_jobs SET state='succeeded',completed=125 WHERE id=?").run(dirtyJob.id);
+  await page.locator('[data-sync-status]').filter({hasText:'当前文章选择或编辑已保留'}).waitFor();
+  assert(await page.evaluate(()=>window.chenSourceTreeDirty()));await page.locator('[data-tree-revert]').click();
+
+  await projects.sync();await page.goto(url+'/projects');
+  assert.equal(await page.locator('.project-card').count(),24);
+  assert((await page.locator('.project-card').first().getAttribute('href')).startsWith('https://github.com/fixture/'));
+  await page.getByRole('link',{name:'下一页 →',exact:true}).click();assert.equal(await page.locator('.project-card').count(),1);
+  await overflow();await page.screenshot({path:'.local/qa-projects.png',fullPage:true});
+
+  await page.goto(url+'/projects');
+  let releaseHome;const homeGate=new Promise(resolve=>releaseHome=resolve);
+  const holdHome=async route=>{await homeGate;await route.fallback();};
+  await page.route(url+'/',holdHome);
+  let sawFeedback;const feedback=new Promise(resolve=>sawFeedback=resolve);
+  await page.exposeFunction('reportNavigationFeedback',value=>sawFeedback(value));
+  await page.evaluate(()=>{
+    const observer=new MutationObserver(()=>{if(document.documentElement.dataset.navigating==='true'&&!document.querySelector('#navigation-status').hidden){window.reportNavigationFeedback(true);observer.disconnect();}});
+    observer.observe(document.documentElement,{attributes:true,childList:false,subtree:true,attributeFilter:['hidden','data-navigating']});
+  });
+  try{
+    const clickHome=page.locator('.space-sidebar .sidebar-links a[href="/"]').click({noWaitAfter:true});
+    let timer;const observed=await Promise.race([feedback,new Promise(resolve=>timer=setTimeout(()=>resolve(false),3000))]);clearTimeout(timer);assert(observed,'导航发出时应立即显示反馈');releaseHome();await clickHome;await page.waitForURL(url+'/');
+    assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-navigating')),false);
+  }finally{releaseHome();await page.unroute(url+'/',holdHome);}
+
+  await page.setViewportSize({width:390,height:844});
+  for(const target of ['/knowledge','/knowledge?page=2','/admin','/admin/source','/projects','/projects?page=2']){await page.goto(url+target);await overflow();}
+  await page.goto(url+'/knowledge');
+  const scroll=await page.evaluate(()=>new Promise(resolve=>{
+    const intervals=[];const frames=60;let previous;let count=0;
+    const distance=Math.max(0,document.documentElement.scrollHeight-innerHeight);
+    function frame(time){
+      if(previous!==undefined)intervals.push(time-previous);previous=time;
+      scrollTo(0,distance*(count/frames));
+      if(++count>frames){const sorted=[...intervals].sort((a,b)=>a-b);resolve({samples:intervals.length,medianMs:sorted[Math.floor(sorted.length/2)],p95Ms:sorted[Math.floor(sorted.length*.95)],maxMs:sorted.at(-1),over33ms:intervals.filter(ms=>ms>33).length});}
+      else requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }));
+  assert(scroll.samples>=30);fs.writeFileSync('.local/scroll-diagnostics.json',JSON.stringify({viewport:'390x844',fixtureArticles:125,cardsPerPage:24,...scroll},null,2)+'\n');
+  console.log('滚动帧间隔诊断（不作跨设备 FPS 断言）：',JSON.stringify(scroll));
+  await page.screenshot({path:'.local/qa-paginated-mobile.png',fullPage:true});
+
+  await page.goto(url+'/admin');await rootCheck().waitFor();await rootCheck().check();
+  let logoutDialogs=0;const acceptLogout=async dialog=>{logoutDialogs++;await dialog.accept();};page.on('dialog',acceptLogout);
+  // 窄屏（≤420px）退出入口在手机菜单里，其余宽度在顶栏。
+  if(await page.locator('.header-user').isVisible())await page.locator('.header-user [data-logout]').click();
+  else{await page.locator('.mobile-menu-toggle').click();await page.locator('.mobile-auth[data-logout]').click();}
+  await page.waitForURL(url+'/');page.off('dialog',acceptLogout);
+  assert.equal(logoutDialogs,1,'确认退出后不应再次触发离页确认');assert.equal(logoutRequests,1);
+  assert.equal((await page.evaluate(()=>fetch('/api/session').then(r=>r.json()))).user,null);
+  assert.deepEqual(fontRequests,[],'页面导航不应下载网页字体');
   assert.deepEqual(errors,[]);
-  console.log('浏览器验证通过：数字花园、登录、后台展示、游客权限、GitHub 配置页面、工具箱与手机布局；本地兼容发布工具亦通过。');
+  console.log('浏览器验证通过：数字花园、权限、工具箱、125 篇分页、多层目录批量赋权、目录筛选、主题与搜索参数、同步进度、手机布局及兼容发布工具。');
 } finally {
   if(browser)await browser.close();
   store.close();fs.rmSync(temporary,{recursive:true,force:true});

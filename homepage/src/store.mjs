@@ -4,6 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { hash, safeFile, fail, text } from './common.mjs';
+import {migrate} from './migrations.mjs';
+import {summary,imageSize} from './content.mjs';
+import {articleFilter} from './search.mjs';
 
 const scrypt = promisify(derive);
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value);
@@ -38,6 +41,7 @@ export class Store {
     const articleColumns=this.db.prepare('PRAGMA table_info(articles)').all().map(c=>c.name);
     for(const [name,definition] of [['provider',"TEXT NOT NULL DEFAULT 'snapshot'"],['source_key',"TEXT NOT NULL DEFAULT ''"],['source_path',"TEXT NOT NULL DEFAULT ''"],['source_sha',"TEXT NOT NULL DEFAULT ''"]])if(!articleColumns.includes(name))this.db.exec(`ALTER TABLE articles ADD COLUMN ${name} ${definition}`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS github_files (cache_key TEXT PRIMARY KEY, etag TEXT, bytes BLOB NOT NULL, checked INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS github_assets(id TEXT PRIMARY KEY,source_key TEXT NOT NULL,path TEXT NOT NULL,mime TEXT NOT NULL); CREATE TABLE IF NOT EXISTS github_aliases(article_id TEXT NOT NULL,source_key TEXT NOT NULL,alias TEXT NOT NULL,PRIMARY KEY(article_id,alias));`);
+    migrate(this.db);
     if (!this.db.prepare('SELECT 1 FROM settings WHERE key=?').get('initialized')) {
       const insert = this.db.prepare('INSERT OR IGNORE INTO apps(id,label,description,href,visible,position,audience) VALUES (?,?,?,?,1,?,?)');
       [['blog','博客','记录实践与思考','/blog'],['knowledge','知识库','连接知识与经验','/knowledge'],['projects','项目','正在构建的事物','/projects'],['tools','工具箱','触手可及的小工具','/tools'],['about','关于','关于这片数字花园','/about']].forEach((a,i) => insert.run(...a,i,'public'));
@@ -68,11 +72,36 @@ export class Store {
   logout(token) { if (token) this.db.prepare('DELETE FROM sessions WHERE token=?').run(hash(token)); }
   article(id) {
     const row = this.db.prepare('SELECT * FROM articles WHERE id=? AND active=1').get(id);
-    return row ? { ...row, tags:JSON.parse(row.tags), refs:JSON.parse(row.refs) } : null;
+    return row ? { ...row, tags:JSON.parse(row.tags), refs:JSON.parse(row.refs),ref_targets:JSON.parse(row.ref_targets) } : null;
   }
-  canRead(article, user) { return Boolean(article?.active && (user?.role === 'admin' || (article.published && (article.access === 'public' || (article.access === 'members' && user))))); }
+  canRead(article, user) { return Boolean(article?.active && (user?.role === 'admin' || (article.ready && article.published && (article.access === 'public' || (article.access === 'members' && user))))); }
   articles(user, { query='', topic='', kind='' } = {}) {
-    return this.db.prepare('SELECT id FROM articles WHERE active=1 ORDER BY position, updated DESC, id').all().map(r => this.article(r.id)).filter(a => this.canRead(a,user) && (!topic || a.topic === topic) && (!kind || a.kind === kind) && (!query || `${a.title}\n${a.body}\n${a.tags.join(' ')}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+    const {where,params}=articleFilter(user,{query,topic,kind});
+    return this.db.prepare(`SELECT a.* FROM articles a WHERE ${where} ORDER BY position,updated DESC,id`).all(...params).map(a=>({...a,tags:JSON.parse(a.tags),refs:JSON.parse(a.refs)}));
+  }
+  articlePage(user,{page=1,pageSize=24,...options}={}) {
+    pageSize=Math.min(100,Math.max(1,Number.isSafeInteger(pageSize)?pageSize:24));
+    const {where,params}=articleFilter(user,options);
+    const total=this.db.prepare(`SELECT count(*) AS n FROM articles a WHERE ${where}`).get(...params).n;
+    const pages=Math.max(1,Math.ceil(total/pageSize));page=Math.min(pages,Math.max(1,Number.isSafeInteger(page)?page:1));
+    const items=this.db.prepare(`SELECT a.id,a.title,a.topic,a.tags,a.summary,a.kind,a.updated,a.published,a.access,a.provider,a.ready,a.position,a.source_path,length(a.body) AS chars FROM articles a WHERE ${where} ORDER BY position,updated DESC,id LIMIT ? OFFSET ?`).all(...params,pageSize,(page-1)*pageSize).map(a=>({...a,tags:JSON.parse(a.tags)}));
+    return {items,total,page,pages,pageSize};
+  }
+  // 各栏目当前读者可读的篇数，供侧栏显示。
+  kindCounts(user) {
+    const {where,params}=articleFilter(user);
+    const counts={blog:0,knowledge:0};
+    for(const row of this.db.prepare(`SELECT a.kind,count(*) AS n FROM articles a WHERE ${where} GROUP BY a.kind`).all(...params))counts[row.kind]=row.n;
+    return counts;
+  }
+  topicCounts(user,options={}) {
+    const {where,params}=articleFilter(user,options);
+    return this.db.prepare(`SELECT t.*,count(a.id) AS count FROM topics t JOIN articles a ON a.topic=t.key WHERE ${where} GROUP BY t.key ORDER BY t.position,t.key`).all(...params);
+  }
+  articleStats(user) {
+    const {where,params}=articleFilter(user);
+    const row=this.db.prepare(`SELECT count(*) AS total,coalesce(sum(a.published),0) AS published,count(DISTINCT topic) AS topics FROM articles a WHERE ${where}`).get(...params);
+    return {...row,drafts:row.total-row.published};
   }
   topics() { return this.db.prepare('SELECT * FROM topics ORDER BY position,key').all(); }
   navigation() { return this.db.prepare("SELECT * FROM apps WHERE id IN ('blog','knowledge','projects','tools','about') AND visible=1 ORDER BY position,id").all(); }
@@ -122,13 +151,13 @@ export class Store {
       try {
         const previousArticles = new Map(this.db.prepare('SELECT id,body,title,updated FROM articles WHERE active=1').all().map(a => [a.id,a]));
         this.db.exec('DELETE FROM article_assets; DELETE FROM assets; UPDATE articles SET active=0;');
-        const insert = this.db.prepare(`INSERT INTO articles(id,title,topic,body,tags,refs,active,updated) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,topic=excluded.topic,body=excluded.body,tags=excluded.tags,refs=excluded.refs,active=1,updated=excluded.updated`);
-        for (const asset of assets) this.db.prepare('INSERT INTO assets VALUES (?,?,?,?)').run(asset.id,asset.name,asset.mime,asset.bytes);
+        const insert = this.db.prepare(`INSERT INTO articles(id,title,topic,body,tags,refs,active,updated,summary,ready) VALUES (?,?,?,?,?,?,1,?,?,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title,topic=excluded.topic,body=excluded.body,tags=excluded.tags,refs=excluded.refs,summary=excluded.summary,ready=1,active=1,updated=excluded.updated`);
+        for (const asset of assets) {const dimensions=imageSize(asset.bytes);this.db.prepare('INSERT INTO assets(id,name,mime,bytes,width,height) VALUES (?,?,?,?,?,?)').run(asset.id,asset.name,asset.mime,asset.bytes,dimensions.width||null,dimensions.height||null);}
         for (const article of manifest.articles) {
           this.db.prepare('INSERT OR IGNORE INTO topics(key,label) VALUES (?,?)').run(article.topic,article.topic);
           const previous = previousArticles.get(article.id);
           const updated = previous?.body === article.body && previous?.title === article.title ? previous.updated : new Date().toISOString();
-          insert.run(article.id,article.title,article.topic,article.body,JSON.stringify(article.tags),JSON.stringify(article.refs),updated);
+          insert.run(article.id,article.title,article.topic,article.body,JSON.stringify(article.tags),JSON.stringify(article.refs),updated,summary(article.body));
           for (const ref of Object.values(article.refs)) if (ref.kind === 'asset') this.db.prepare('INSERT OR IGNORE INTO article_assets VALUES (?,?)').run(article.id,ref.id);
         }
         // Revocation removes stored content too. Re-importing a revoked ID starts as a draft.

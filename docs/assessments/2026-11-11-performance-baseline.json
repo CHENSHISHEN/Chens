@@ -1,0 +1,166 @@
+{
+  "node": "v24.22.1",
+  "bodyBytes": 8192,
+  "topicCount": 16,
+  "synthetic": true,
+  "scaling": [
+    {
+      "count": 403,
+      "listingMedian": {
+        "ms": 411.3,
+        "status": 200,
+        "preparedStatements": 8288,
+        "upstreamCalls": 0,
+        "htmlBytes": 157437,
+        "htmlElements": 3768,
+        "cards": 403,
+        "articleForms": 0,
+        "cacheControl": "no-store"
+      },
+      "admin": {
+        "ms": 70,
+        "status": 200,
+        "preparedStatements": 831,
+        "upstreamCalls": 0,
+        "htmlBytes": 364975,
+        "htmlElements": 8818,
+        "cards": 0,
+        "articleForms": 403,
+        "cacheControl": "no-store"
+      }
+    },
+    {
+      "count": 1000,
+      "listingMedian": {
+        "ms": 1111.9,
+        "status": 200,
+        "preparedStatements": 20228,
+        "upstreamCalls": 0,
+        "htmlBytes": 383326,
+        "htmlElements": 9141,
+        "cards": 1000,
+        "articleForms": 0,
+        "cacheControl": "no-store"
+      },
+      "admin": {
+        "ms": 158.4,
+        "status": 200,
+        "preparedStatements": 2025,
+        "upstreamCalls": 0,
+        "htmlBytes": 883993,
+        "htmlElements": 21355,
+        "cards": 0,
+        "articleForms": 1000,
+        "cacheControl": "no-store"
+      }
+    },
+    {
+      "count": 5000,
+      "listingMedian": {
+        "ms": 5229.6,
+        "status": 200,
+        "preparedStatements": 100228,
+        "upstreamCalls": 0,
+        "htmlBytes": 1900842,
+        "htmlElements": 45141,
+        "cards": 5000,
+        "articleForms": 0,
+        "cacheControl": "no-store"
+      },
+      "admin": {
+        "ms": 570.8,
+        "status": 200,
+        "preparedStatements": 10025,
+        "upstreamCalls": 0,
+        "htmlBytes": 4365509,
+        "htmlElements": 105355,
+        "cards": 0,
+        "articleForms": 5000,
+        "cacheControl": "no-store"
+      }
+    }
+  ],
+  "coldHome": {
+    "ms": 196,
+    "status": 200,
+    "preparedStatements": 1386,
+    "upstreamCalls": 8,
+    "htmlBytes": 10508,
+    "htmlElements": 294,
+    "cards": 8,
+    "articleForms": 0,
+    "cacheControl": "no-store"
+  },
+  "coldListing": {
+    "ms": 496,
+    "status": 200,
+    "preparedStatements": 8324,
+    "upstreamCalls": 12,
+    "htmlBytes": 157437,
+    "htmlElements": 3768,
+    "cards": 403,
+    "articleForms": 0,
+    "cacheControl": "no-store"
+  },
+  "coldSearch": {
+    "ms": 6362.9,
+    "status": 200,
+    "preparedStatements": 16144,
+    "upstreamCalls": 403,
+    "htmlBytes": 157655,
+    "htmlElements": 3768,
+    "cards": 403,
+    "articleForms": 0,
+    "cacheControl": "no-store"
+  },
+  "warmSearch": {
+    "ms": 1469.1,
+    "status": 200,
+    "preparedStatements": 14935,
+    "upstreamCalls": 0,
+    "htmlBytes": 157655,
+    "htmlElements": 3768,
+    "cards": 403,
+    "articleForms": 0,
+    "cacheControl": "no-store"
+  },
+  "expiredSearch": {
+    "ms": 5680.6,
+    "status": 200,
+    "preparedStatements": 15338,
+    "upstreamCalls": 403,
+    "htmlBytes": 157655,
+    "htmlElements": 3768,
+    "cards": 403,
+    "articleForms": 0,
+    "cacheControl": "no-store"
+  },
+  "expiredHomeDuringOutage": {
+    "ms": 69.7,
+    "status": 503,
+    "preparedStatements": 817,
+    "upstreamCalls": 1,
+    "htmlBytes": 3846,
+    "htmlElements": 115,
+    "cards": 0,
+    "articleForms": 0,
+    "cacheControl": "no-store"
+  },
+  "staticAssets": {
+    "/assets/app.css": {
+      "status": 200,
+      "cacheControl": "no-store",
+      "contentEncoding": null
+    },
+    "/assets/app.js": {
+      "status": 200,
+      "cacheControl": "no-store",
+      "contentEncoding": null
+    },
+    "/fonts/noto-sans-sc.css": {
+      "status": 200,
+      "cacheControl": "no-store",
+      "contentEncoding": null
+    }
+  }
+}

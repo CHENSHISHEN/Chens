@@ -30,6 +30,25 @@ services:
     cap_drop:
       - ALL
     pids_limit: 128
+  # Cloudflare Tunnel：由 Cloudflare 终止 HTTPS，服务器不需要开放 80/443。
+  # 只有显式启用 tunnel profile 才会启动：docker compose --profile tunnel up -d
+  # 令牌写在项目根目录 .env 的 CLOUDFLARE_TUNNEL_TOKEN（不要提交）。Tunnel 的公共主机名指向 http://homepage:4310。
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      homepage:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
 volumes:
   homepage-data:
     name: ${HOMEPAGE_DATA_VOLUME:-chen-homepage-data}

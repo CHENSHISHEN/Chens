@@ -1,6 +1,20 @@
 import MarkdownIt from 'markdown-it';
 import sanitize from 'sanitize-html';
-import { esc } from './common.mjs';
+import path from 'node:path';
+import { esc,hash } from './common.mjs';
+
+const tokenCache=new Map();let cachedBytes=0;
+function tokensFor(article,md){
+  const key=article.id+':'+hash(article.body);
+  let entry=tokenCache.get(key);
+  if(entry){tokenCache.delete(key);tokenCache.set(key,entry);return entry.tokens;}
+  entry={tokens:md.parse(article.body,{}),bytes:Buffer.byteLength(article.body)};
+  if(entry.bytes<=1024*1024){
+    tokenCache.set(key,entry);cachedBytes+=entry.bytes;
+    while(tokenCache.size>64||cachedBytes>4*1024*1024){const oldest=tokenCache.keys().next().value;cachedBytes-=tokenCache.get(oldest).bytes;tokenCache.delete(oldest);}
+  }
+  return entry.tokens;
+}
 
 export function parser() {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
@@ -52,8 +66,42 @@ export function references(body) {
   return [...targets].filter(x => x && !/^(https?:|mailto:|#)/i.test(x));
 }
 
+// 附件（有非 md 扩展名的目标）被禁发、未同步或不存在时不显示任何占位文字。
+const HIDDEN='<span class="hidden-ref"></span>';
+const SENTINEL='<!--hidden-->';
+const isAttachmentTarget=target=>/^\.[a-z0-9]{2,5}$/i.test(path.posix.extname(String(target).split('#')[0]))&&!/\.md$/i.test(String(target).split('#')[0]);
+
+// 清掉隐藏标记所在的段落、图注（紧随其后的“图：…”斜体段）、列表项和空列表，再删除因此变空的小节标题。
+// 只删除“含隐藏内容”的空小节，作者自己留下的空标题保持原样。
+export function pruneHidden(html){
+  if(!html.includes(HIDDEN))return html;
+  const mark=`(?:\\s*${HIDDEN.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s*)+`;
+  let out=html
+    .replace(new RegExp(`<p>${mark}</p>\\n?(?:<p><em>图：[\\s\\S]*?</em></p>\\n?)?`,'g'),SENTINEL)
+    .replace(new RegExp(`<li>${mark}</li>\\n?`,'g'),SENTINEL)
+    .replace(/<ul>(?:\s|<!--hidden-->)*<\/ul>\n?/g,SENTINEL)
+    .replace(new RegExp(HIDDEN.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g'),SENTINEL);
+  for(let changed=true;changed;){
+    changed=false;
+    out=out.replace(new RegExp(`(<h([1-6])\\b[^>]*>(?:(?!</h\\2>|<h[1-6]\\b)[\\s\\S])*</h\\2>\\n?)((?:\\s|${SENTINEL})*)(?=<h([1-6])\\b|$)`,'g'),(all,head,level,gap,next)=>{
+      if(!gap.includes(SENTINEL)||(next&&Number(next)>Number(level)))return all;
+      changed=true;return SENTINEL;
+    });
+  }
+  return out.replace(/<!--hidden-->\n?/g,'');
+}
+
 export function renderMarkdown(article, user, store, trail = []) {
   const md = parser();
+  const image=(href,label)=>{
+    const assetId=href.split('/').at(-1);
+    const table=article.provider==='github'?'github_assets':'assets';
+    const asset=store.db.prepare(`SELECT width,height,mime FROM ${table} WHERE id=?`).get(assetId);
+    // 非图片附件（如 PDF）不能用 img 显示，改为指向附件的链接。
+    if(asset?.mime&&!asset.mime.startsWith('image/'))return `<a class="attachment" href="${esc(href)}">${esc(label)}</a>`;
+    const measured=asset?.width>0&&asset?.height>0&&asset.width<=100000&&asset.height<=100000;
+    return `<img src="${esc(href)}" alt="${esc(label)}" loading="lazy" decoding="async"${measured?` width="${asset.width}" height="${asset.height}"`:' class="unmeasured-image"'}>`;
+  };
   const resolve = target => {
     if (target.startsWith('#')) return { href: target };
     if (/^(https?:|mailto:)/i.test(target)) return { href: target, external: true };
@@ -68,12 +116,12 @@ export function renderMarkdown(article, user, store, trail = []) {
   md.renderer.rules.wiki = (tokens, i) => {
     const { target, label, embed } = tokens[i].meta;
     const ref = resolve(target);
-    if (!ref) return '<span class="unavailable">[引用未发布或无权访问]</span>';
+    if (!ref) return isAttachmentTarget(target) ? HIDDEN : '<span class="unavailable">[引用未发布或无权访问]</span>';
     if (embed && ref.article) {
       if (trail.includes(ref.article.id) || trail.length >= 4) return '<span class="unavailable">[嵌入循环或超过层级]</span>';
       return `<section class="embed"><a href="${esc(ref.href)}">${esc(ref.article.title)}</a>${renderMarkdown(ref.article, user, store, [...trail, article.id])}</section>`;
     }
-    if (embed && ref.asset) return `<img src="${esc(ref.href)}" alt="${esc(label || '附件')}" loading="lazy">`;
+    if (embed && ref.asset) return image(ref.href,label||path.basename(target)||'附件');
     return `<a href="${esc(ref.href)}">${esc(label || ref.article?.title || '附件')}</a>`;
   };
   md.renderer.rules.link_open = (tokens, i) => {
@@ -84,11 +132,11 @@ export function renderMarkdown(article, user, store, trail = []) {
     const ref = resolve(tokens[i].attrGet('src') || '');
     // External images are links, so reading a note never contacts an unreviewed third party.
     if (!ref || ref.external) return '<span class="unavailable">[图片未导入]</span>';
-    return `<img src="${esc(ref.href)}" alt="${esc(tokens[i].content)}" loading="lazy">`;
+    return image(ref.href,tokens[i].content);
   };
-  return sanitize(md.render(article.body), {
+  return sanitize(pruneHidden(md.renderer.render(tokensFor(article,md),md.options,{})), {
     allowedTags: [...sanitize.defaults.allowedTags, 'img', 'section'],
-    allowedAttributes: { a: ['href', 'rel', 'class', 'aria-disabled'], img: ['src', 'alt', 'loading'], '*': ['class', 'id'] },
+    allowedAttributes: { a: ['href', 'rel', 'class', 'aria-disabled'], img: ['src', 'alt', 'loading','decoding','width','height'], '*': ['class', 'id'] },
     allowedSchemes: ['http', 'https', 'mailto'],
     allowProtocolRelative: false,
   });
