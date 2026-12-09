@@ -83,7 +83,7 @@ test('文章页代码块带语法高亮且输出保持净化，标题卡片结�
   assert(colon.includes('<span class="reading-title-accent">公网 VPS 初始化</span>：从装系统到安全基线</h1>'),'冒号前段作渐变');
 });
 
-test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑底色块，光晕焦点色加深',async t=>{
+test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑底色块，光晕焦点色还原为加深前亮度',async t=>{
   const {send}=await site(t,{articles:1});
   const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
   const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
@@ -93,7 +93,9 @@ test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑�
   const tileHover=bodyOf('.module-tile:hover');
   assert(tileHover&&!tileHover.includes('var(--subtle)'),'模块磁贴悬停不再铺灰黑底色块');
   assert(bodyOf('.module-tile:hoverstrong').includes('color:var(--accent)'),'磁贴标题悬停变橙黄');
-  assert(bodyOf('.site-cursor-glow').includes('var(--accent)18%'),'光晕焦点色加深到 18%');
+  const glow=bodyOf('.site-cursor-glow');
+  assert(glow.includes('var(--accent)8%,transparent)0%'),'光晕焦点色还原为 8%');
+  assert(glow.includes('var(--accent)3%,transparent)40%'),'光晕外圈还原为 3%');
 });
 
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
