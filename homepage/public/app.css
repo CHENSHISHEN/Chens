@@ -119,6 +119,9 @@ form label{margin:14px 0}
 .prose .hljs-deletion{color:#e0705e}
 .prose .hljs-emphasis{font-style:italic}
 .prose .hljs-strong{font-weight:700}
+/* 代码块里选中文字：语法高亮的颜色写在各个 span 上，::selection 的文字色不会盖到子元素，
+   用后代选择器让 code 与每个高亮 span 自己命中选中样式；底色与全站一致，深色字保证可读 */
+.prose pre ::selection{background:#eab464;color:#111218}
 .prose blockquote{margin:20px 0;border-left:3px solid var(--purple);background:#b399dc08;padding:5px 20px;color:var(--muted)}
 .prose table{display:block;overflow:auto;border-collapse:collapse;margin:20px 0;font-size:13px}
 .prose th,.prose td{border:1px solid var(--line);padding:9px 14px}
@@ -1775,6 +1778,10 @@ body{position:relative;min-height:100vh;letter-spacing:.012em}
 .header-user strong{color:var(--text);font-weight:500}.header-user .ghost{padding:6px 10px;font-size:12px}
 .header-login{font-size:12px;padding:7px 12px;border:1px solid var(--line);border-radius:7px;color:var(--text);background:var(--panel)}
 .header-login:hover{border-color:var(--accent);color:var(--accent)}
+/* ===== 选中文字：全站统一琥珀黄底 + 深色字，与橙黄主题色呼应 ===== */
+/* 两个主题共用同一组颜色：浅色主题的 --accent/#99601c 是深棕橙，配深色字只有 2.5:1；
+   #eab464 底 + #111218 字在两个主题下对比度都约 10:1 */
+::selection{background:#eab464;color:#111218}
 /* ===== 背景：网格、光晕、噪点（噪点为同源 SVG，满足 CSP img-src 'self'） ===== */
 .site-backdrop{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 40%,rgba(0,0,0,.3) 70%,transparent 100%);mask-image:linear-gradient(to bottom,#000 0%,#000 40%,rgba(0,0,0,.3) 70%,transparent 100%)}
 .site-grid{position:absolute;inset:0;background-image:linear-gradient(var(--accent) 1px,transparent 1px),linear-gradient(90deg,var(--accent) 1px,transparent 1px);background-size:50px 50px;opacity:.035;-webkit-mask-image:radial-gradient(ellipse 100% 60% at 50% 0%,#000 15%,transparent 100%);mask-image:radial-gradient(ellipse 100% 60% at 50% 0%,#000 15%,transparent 100%)}

@@ -98,6 +98,16 @@ test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑�
   assert(glow.includes('var(--accent)3%,transparent)40%'),'光晕外圈还原为 3%');
 });
 
+test('选中文字：全站琥珀黄底深色字，代码块里高亮 span 单独命中选中样式且对比度达标',async t=>{
+  const {send}=await site(t,{articles:1});
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(/[^a-z]::selection\{background:#eab464;color:#111218\}/.test(css),'全站选中：琥珀黄底 + 深色字');
+  assert(css.includes('.prosepre::selection{background:#eab464;color:#111218}'),'代码块里 code 与每个高亮 span 命中选中样式');
+  const luminance=hex=>{const c=[1,3,5].map(i=>Number.parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4);return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];};
+  const contrast=(a,b)=>{const [x,y]=[luminance(a),luminance(b)].sort((m,n)=>n-m);return (x+0.05)/(y+0.05);};
+  assert(contrast('#111218','#eab464')>=7,'选中文字对比度 ≥ 7:1（实际 9.98:1）');
+});
+
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
   assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
   assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');
