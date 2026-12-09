@@ -1821,8 +1821,23 @@ html[data-theme=light] .site-grain{opacity:.05;mix-blend-mode:multiply}
 .filter-button:hover{color:var(--accent)}
 .filter-button[aria-pressed="true"],.filter-button[aria-current="true"]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .search-field input::-webkit-search-cancel-button,.search-field input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+/* ===== 登录浮窗：在当前页弹出，点外部区域或 ESC 收起，游客留在当前页继续浏览 ===== */
+.login-modal[hidden]{display:none}
+.login-modal{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:20px;background:color-mix(in srgb,var(--bg) 72%,transparent);backdrop-filter:blur(6px)}
+.login-box{position:relative;width:min(400px,100%);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 60px color-mix(in srgb,#000 35%,transparent);padding:28px 26px 20px}
+.login-box .eyebrow{justify-content:center}
+.login-box h1{font-size:22px;text-align:center;margin:12px 0 4px}
+.login-sub{font-size:12px;color:var(--muted);text-align:center}
+.login-box form{margin:10px 0 0}
+.login-box .button{width:100%;margin-top:8px}
+.login-close{position:absolute;top:10px;right:10px}
+.login-guest{display:block;margin:14px auto 2px;background:none;border:0;padding:4px;font-size:12px;color:var(--muted)}
+.login-guest:hover{color:var(--accent)}
+@media(max-width:420px){.login-modal{padding:14px}.login-box{padding:22px 18px 16px}}
 /* ===== 窄屏适配 ===== */
 @media(max-width:850px){.space-hero{overflow-x:clip}}
 .space-mobile-nav .ghost{justify-self:start;padding:6px 12px;font-size:13px}
+/* 手机菜单里的登录入口由链接改为按钮（打开浮窗），外观保持导航文字的样式 */
+.space-mobile-nav .mobile-auth{background:none;border:0;padding:6px 0;border-radius:0;text-align:left;font-size:14px;color:inherit}
 @media(max-width:420px){.header-user,.header-login{display:none}.header-actions{gap:10px}}
 @media(min-width:421px){.space-mobile-nav .mobile-auth{display:none}}

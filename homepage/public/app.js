@@ -20,7 +20,7 @@ function submit(form, handler) {
     try { await handler(fields(form)); } catch (error) { toast(error.message); const message=form.querySelector('.form-message'); if (message) message.textContent=error.message; } finally {button.disabled=false;}
   });
 }
-document.querySelectorAll('[data-login]').forEach(form=>submit(form,async data=> { await api('/api/login','POST',data); location.href='/'; }));
+document.querySelectorAll('[data-login]').forEach(form=>submit(form,async data=> { await api('/api/login','POST',data); location.href=form.dataset.login==='reload'?location.href:'/'; }));
 document.querySelectorAll('[data-update]').forEach(form=>submit(form,async data=> { await api(form.dataset.update,'PATCH',data); toast('已保存'); }));
 document.querySelectorAll('[data-create]').forEach(form=>submit(form,async data=> { await api(form.dataset.create,'POST',data); location.reload(); }));
 document.querySelectorAll('[data-password]').forEach(form=>submit(form,async data=> { await api('/api/account/password','POST',data); location.href='/login'; }));
@@ -210,6 +210,34 @@ if(searchModal){
       const target=links()[selected]||links()[0];
       if(target)location.href=target.href;
     }
+  });
+}
+
+// ===== 登录浮窗：在当前页弹出，不跳转；点浮窗外的区域或按 ESC 收起，继续以游客身份浏览 =====
+const loginModal=document.querySelector('[data-login-modal]');
+if(loginModal){
+  const loginForm=loginModal.querySelector('[data-login]');
+  const loginInput=loginModal.querySelector('input[name=username]');
+  let loginOpener;
+  function openLogin(){
+    if(!loginModal.hidden)return;
+    if(mobileMenu&&!mobileMenu.hidden)setMobileMenu(false); // 手机菜单里点登录：先收起菜单再开浮窗
+    loginOpener=document.activeElement;
+    loginModal.hidden=false;document.body.style.overflow='hidden';
+    loginForm.querySelector('.form-message').textContent='';
+    loginInput.focus();
+  }
+  function closeLogin(){
+    if(loginModal.hidden)return;
+    loginModal.hidden=true;document.body.style.overflow='';
+    loginOpener?.focus?.();
+  }
+  document.querySelectorAll('[data-login-trigger]').forEach(button=>button.addEventListener('click',openLogin));
+  loginModal.addEventListener('click',event=>{if(event.target===loginModal)closeLogin();});
+  loginModal.querySelectorAll('[data-login-close]').forEach(button=>button.addEventListener('click',closeLogin));
+  document.addEventListener('keydown',event=>{
+    if(loginModal.hidden)return;
+    if(event.key==='Escape'){event.preventDefault();closeLogin();}
   });
 }
 

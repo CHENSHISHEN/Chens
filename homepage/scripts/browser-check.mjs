@@ -89,10 +89,34 @@ try {
   const scrolledBox=await copyButton.boundingBox();
   assert(Math.abs(scrolledBox.x-buttonBox.x)<0.5&&Math.abs(scrolledBox.y-buttonBox.y)<0.5,'代码横向滚动时复制按钮不跟着滚走');
   await page.setViewportSize({width:1440,height:1080});
-  await page.goto(url+'/login');await page.getByLabel('用户名',{exact:true}).fill('tester');await page.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await page.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
+  // /login 页面同时带隐藏的登录浮窗，表单定位收窄到页面自己的 .auth 表单。
+  await page.goto(url+'/login');const pageLogin=page.locator('.auth [data-login]');await pageLogin.getByLabel('用户名',{exact:true}).fill('tester');await pageLogin.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await pageLogin.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
-  const guest=await browser.newContext();await attach(guest);const guestPage=await guest.newPage();await guestPage.goto(url+'/knowledge');assert.equal(await guestPage.locator('.space-post').count(),2);await guest.close();
+  const guest=await browser.newContext();await attach(guest);const guestPage=await guest.newPage();await guestPage.goto(url+'/knowledge');assert.equal(await guestPage.locator('.space-post').count(),2);
+  // 登录浮窗：当前页弹出、地址不变；密码错误提示留在浮窗；ESC 收起后仍停留在当前页。
+  const guestUrl=guestPage.url();
+  await guestPage.click('.header-login');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'登录入口在当前页打开浮窗');
+  assert.equal(guestPage.url(),guestUrl,'浮窗打开不改变地址');
+  assert.equal(await guestPage.evaluate(()=>document.activeElement?.name),'username','打开浮窗后焦点落在用户名输入框');
+  await guestPage.fill('[data-login-modal] input[name=username]','tester');
+  await guestPage.fill('[data-login-modal] input[name=password]','wrong-password-value');
+  await guestPage.click('[data-login-modal] .button');
+  await guestPage.locator('[data-login-modal] .form-message').filter({hasText:/.+/}).waitFor();
+  assert((await guestPage.locator('[data-login-modal] .form-message').textContent()).includes('用户名或密码不正确'),'失败提示显示在浮窗里');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'登录失败后浮窗保持打开');
+  await guestPage.keyboard.press('Escape');
+  assert(await guestPage.locator('[data-login-modal]').isHidden(),'ESC 收起浮窗');
+  assert.equal(guestPage.url(),guestUrl,'收起浮窗后仍停留在当前页面');
+  // 手机：菜单里的登录先收起菜单再开浮窗。
+  await guestPage.setViewportSize({width:390,height:844});
+  await guestPage.click('.mobile-menu-toggle');
+  await guestPage.click('.mobile-auth');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'手机菜单登录打开浮窗');
+  assert(await guestPage.locator('.space-mobile-nav').isHidden(),'打开浮窗前先收起手机菜单');
+  await guestPage.keyboard.press('Escape');
+  await guestPage.close();await guest.close();
   await row.locator('[name=published]').check();
   const restored=page.waitForResponse(response=>response.request().method()==='PATCH'&&new URL(response.url()).pathname.startsWith('/api/admin/articles/')&&response.status()===200);
   await row.getByRole('button',{name:'保存',exact:true}).click();await restored;

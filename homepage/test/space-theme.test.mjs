@@ -135,6 +135,28 @@ test('站点图标：head 声明同源 SVG 与 PNG 图标，静态文件可访�
   assert((await png.arrayBuffer()).byteLength>200,'PNG 兜底非空');
 });
 
+test('登录浮窗：游客页面带隐藏浮窗与按钮入口，登录成功刷新当前页；登录页保留原行为',async t=>{
+  const {app,send}=await site(t,{articles:1});
+  const html=await(await send('/')).text();
+  assert(html.includes('data-login-modal hidden'),'游客页面输出隐藏的登录浮窗');
+  assert(html.includes('role="dialog" aria-modal="true" aria-labelledby="login-modal-title"'),'浮窗带可读标题的对话框语义');
+  assert(html.includes('<form data-login="reload">'),'浮窗表单带刷新标记');
+  assert(html.includes('data-login-trigger'),'登录入口交给脚本打开浮窗');
+  assert(!/href="\/login"/.test(html),'游客页面不再用链接跳转登录');
+  assert(html.includes('autocomplete="current-password"'),'浮窗表单带 autocomplete');
+  const loginPage=await(await send('/login')).text();
+  assert(loginPage.includes('<form data-login>'),'/login 独立页保留原表单（登录成功仍跳首页）');
+  assert(loginPage.includes('data-login="reload"'),'/login 页也带隐藏浮窗，供页头入口使用');
+  const login=await request(app,'/api/login',{method:'POST',headers:{Origin:'http://localhost:4310','Content-Type':'application/json'},body:JSON.stringify({username:'owner',password:'space-theme-password'})});
+  assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];
+  const authed=await(await request(app,'/',{headers:{Cookie:cookie}})).text();
+  assert(!authed.includes('data-login-modal'),'登录后页面不再输出浮窗');
+  assert(!authed.includes('data-login-trigger'),'登录后页面没有浮窗入口');
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(css.includes('.login-modal{position:fixed'),'浮窗覆盖层样式存在');
+  assert(css.includes('.login-box{position:relative'),'浮窗卡片样式存在');
+});
+
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
   assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
   assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');
