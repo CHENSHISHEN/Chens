@@ -120,6 +120,21 @@ test('代码块复制按钮由前端注入：服务端输出无按钮，页面�
   assert(css.includes('.code-copy{position:absolute'),'按钮绝对定位在预留空行里，不随代码横向滚动');
 });
 
+test('站点图标：head 声明同源 SVG 与 PNG 图标，静态文件可访问且不含脚本、样式或外部资源',async t=>{
+  const {send}=await site(t,{articles:1});
+  const html=await(await send('/')).text();
+  assert(html.includes('<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">'),'head 声明 SVG 图标');
+  assert(html.includes('<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">'),'head 声明 PNG 兜底图标');
+  const svgPage=await send('/assets/favicon.svg');
+  assert.equal(svgPage.status,200);assert.equal(svgPage.headers.get('content-type'),'image/svg+xml');
+  const svg=await svgPage.text();
+  assert(svg.includes('eab464'),'图标用主题琥珀色');
+  assert(!/<style|<script|url\(|\shref=|\ssrc=/i.test(svg),'SVG 内无样式、脚本或外部资源引用（xmlns 命名空间除外）');
+  const png=await send('/assets/favicon-32.png');
+  assert.equal(png.status,200);assert.equal(png.headers.get('content-type'),'image/png');
+  assert((await png.arrayBuffer()).byteLength>200,'PNG 兜底非空');
+});
+
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
   assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
   assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');
