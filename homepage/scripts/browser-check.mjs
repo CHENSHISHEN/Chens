@@ -21,7 +21,7 @@ store.importContent(config.output);
 store.db.prepare("UPDATE articles SET published=1,access='public'").run();
 // 复制按钮与选中样式的正文夹具：外层文章带一个 bash 代码块并嵌入另一篇带代码块的文章（内容均为固定假值）。
 const copyNote=store.db.prepare('SELECT id FROM articles WHERE title=?').get('示例｜让文章更新直接生效').id;
-const copyBody=['外层说明，附一段命令。','','```bash','modprobe tcp_bbr   # 加载模块','sysctl -w net.ipv4.tcp_congestion_control=bbr','```','','![[知识如何连接#从一个问题出发]]'].join('\n');
+const copyBody=['外层说明，附一段命令。','','```bash','modprobe tcp_bbr   # 加载模块','sysctl -w net.ipv4.tcp_congestion_control=bbr','```','','## 部署步骤','','按大纲继续。','','![[知识如何连接#从一个问题出发]]'].join('\n');
 const copyCode='modprobe tcp_bbr   # 加载模块\nsysctl -w net.ipv4.tcp_congestion_control=bbr\n';
 store.db.prepare('UPDATE articles SET body=?,summary=? WHERE id=?').run(copyBody,'外层说明，附一段命令。',copyNote);
 store.db.prepare("UPDATE articles SET body=? WHERE title='示例｜知识如何连接'").run('## 从一个问题出发\n\n嵌入的文章里也有代码块：\n\n```bash\ncat > /etc/sysctl.d/99-bbr.conf <<EOF\nnet.ipv4.tcp_congestion_control = bbr\nEOF\n```\n');
@@ -89,7 +89,16 @@ try {
   const scrolledBox=await copyButton.boundingBox();
   assert(Math.abs(scrolledBox.x-buttonBox.x)<0.5&&Math.abs(scrolledBox.y-buttonBox.y)<0.5,'代码横向滚动时复制按钮不跟着滚走');
   await page.setViewportSize({width:1440,height:1080});
-  // /login 页面同时带隐藏的登录浮窗，表单定位收窄到页面自己的 .auth 表单。
+  // 文章大纲：只列文章自己的标题（嵌入文章的标题不算），点击定位不被页头盖住，滚动高亮当前小节。
+  await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();
+  assert.equal(await page.locator('.toc-list a').count(),1,'大纲只含文章自己的标题');
+  assert.equal(await page.locator('.toc-list a').first().getAttribute('href'),'#'+encodeURIComponent('部署步骤'));
+  assert.equal(await page.locator('.toc-list a:has-text("从一个问题出发")').count(),0,'嵌入文章的标题不进大纲');
+  await page.click('.toc-list a');
+  await page.waitForTimeout(900);
+  const headingTop=await page.evaluate(()=>document.querySelector('.prose > h2[id]').getBoundingClientRect().top);
+  assert(headingTop>=78,'点击大纲后标题不被固定页头盖住（top='+headingTop.toFixed(0)+'）');
+  assert(await page.evaluate(()=>document.querySelector('.toc-list a.toc-current')!==null),'滚动后大纲高亮当前小节');
   await page.goto(url+'/login');const pageLogin=page.locator('.auth [data-login]');await pageLogin.getByLabel('用户名',{exact:true}).fill('tester');await pageLogin.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await pageLogin.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
@@ -151,6 +160,10 @@ try {
   await page.getByRole('link',{name:'下一页 →',exact:true}).click();assert.equal(await page.locator('.space-post').count(),24);
   const secondPage=await page.locator('.space-post .post-main-link').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
   assert.equal(firstPage.filter(id=>secondPage.includes(id)).length,0);assert.equal(new URL(page.url()).searchParams.get('page'),'2');
+  // 没有小节标题的文章不输出大纲，版面保持单栏居中。
+  await page.goto(url+'/notes/browser-note-010');await page.locator('.prose').waitFor();
+  assert.equal(await page.locator('[data-reading-toc]').count(),0,'无标题文章不输出大纲');
+  assert.equal(await page.locator('.reading-layout').count(),0,'无标题文章回到原版面');
   const filtered=new URL('/knowledge',url);filtered.searchParams.set('q','知识检索');filtered.searchParams.set('topic','分页主题');
   await page.goto(filtered.href);assert.equal(await page.locator('.space-post').count(),24);
   await page.getByRole('link',{name:'下一页 →',exact:true}).click();

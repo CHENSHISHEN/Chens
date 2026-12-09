@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {renderMarkdown,outlineOf} from '../src/markdown.mjs';
+import {harness} from './helpers/github-vault.mjs';
+
+test('大纲取正文的二、三级标题：id 与正文一致，一级标题与代码块里的 # 不算',()=>{
+  const body=['# 顶级标题不算','','## 安装','','先看安装。','','```bash','# 这不是标题，是注释','echo hi','```','','## 安装','','重复的标题。','','### 子小节','内容。'].join('\n');
+  const article={id:'outline-unit',body,refs:{},ref_targets:[],provider:'snapshot'};
+  const html=renderMarkdown(article,null,null);
+  const outline=outlineOf(article,html);
+  assert.deepEqual(outline.map(item=>[item.level,item.text,item.id]),[[2,'安装','安装'],[2,'安装','安装-2'],[3,'子小节','子小节']],'重复标题沿用 obsidian_anchors 的 -2 后缀');
+  for(const item of outline)assert(html.includes(`id="${item.id}"`),'大纲 id 与正文锚点一致：'+item.id);
+  assert(!html.includes('顶级标题不算')||!outline.some(item=>item.text==='顶级标题不算'),'一级标题不进大纲');
+  assert(!outline.some(item=>item.text.includes('这不是标题')),'代码块里的 # 行不进大纲');
+});
+
+test('大纲只列文章自己的标题：嵌入文章的标题与被隐藏的空小节不算',async t=>{
+  const OUTER=['---','title: 外层文章','---','开头','','## 会被隐藏的小节','','![[assets/documents/spec.docx]]','','## 保留的小节','','可见正文。','','## 外层小节','','![[内层文章]]'].join('\n');
+  const INNER=['---','title: 内层文章','---','## 嵌入小节','','嵌入正文。'].join('\n');
+  const vault=()=>new Map([
+    ['Mybase/wiki/主题/外层文章.md',OUTER],
+    ['Mybase/wiki/主题/内层文章.md',INNER],
+    ['Mybase/assets/documents/spec.docx','DOCX_BYTES'],
+  ]);
+  const {store,send,admin,sync,connect}=await harness(t,vault());
+  const index=await connect();assert.equal((await sync()).state,'succeeded');
+  const outer=index.notes.find(n=>n.title==='外层文章');
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(outer.id);
+  const article=store.article(outer.id);
+  const outline=outlineOf(article,renderMarkdown(article,null,store));
+  assert.deepEqual(outline.map(item=>item.text),['保留的小节','外层小节'],'被隐藏附件清空的空小节与嵌入文章的标题都不进大纲');
+
+  const page=await(await send('/notes/'+outer.id)).text();
+  assert(page.includes('<details class="reading-toc" data-reading-toc open>'),'文章页输出可折叠大纲');
+  assert(page.includes(`href="#${encodeURIComponent('外层小节')}"`),'大纲项指向正文锚点');
+  assert(page.includes('title="外层小节"'),'长标题带原生提示');
+  const innerPage=await(await send('/notes/'+index.notes.find(n=>n.title==='内层文章').id,{auth:admin})).text();
+  assert(innerPage.includes('toc-l2'),'文章自己的标题正常进大纲');
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(css.includes('.proseh2[id],.proseh3[id]{scroll-margin-top:96px}'),'锚点定位为固定页头预留偏移');
+  assert(css.includes('.reading-layout{display:grid'),'宽屏下大纲与文章分栏');
+});
+
+test('没有可用标题时不输出大纲，版面保持原样',async t=>{
+  const NOTE=['---','title: 纯段落文章','---','只有段落，没有小节标题。','','再来一段。'].join('\n');
+  const vault=()=>new Map([['Mybase/wiki/主题/纯段落文章.md',NOTE]]);
+  const {store,send,sync,connect}=await harness(t,vault());
+  const index=await connect();assert.equal((await sync()).state,'succeeded');
+  const note=index.notes[0];
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(note.id);
+  const article=store.article(note.id);
+  assert.deepEqual(outlineOf(article,renderMarkdown(article,null,store)),[]);
+  const page=await(await send('/notes/'+note.id)).text();
+  assert(!page.includes('data-reading-toc'),'无标题文章不输出大纲');
+  assert(!page.includes('reading-layout'),'版面回到原来的单栏居中');
+});
