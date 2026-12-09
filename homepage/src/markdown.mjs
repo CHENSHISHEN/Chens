@@ -122,22 +122,23 @@ export function pruneHidden(html){
   return out.replace(/<!--hidden-->\n?/g,'');
 }
 
-// 文章大纲：正文自己的二、三级标题，id 与 obsidian_anchors 生成的一致（同一段 token 缓存）。
+// 文章大纲：正文自己的二、三级标题，id 直接取 obsidian_anchors 规则写在 token 上的值（同一段 token 缓存）——
+// 规则按所有级别的标题累计重名，这里若只按二、三级重新计数，别的级别出现同名标题时会对不上。
 // 以渲染后的 HTML 为准过滤：文内嵌入（.embed）里的标题不算；附件被隐藏时连带删掉的空小节也不算，
 // 保证每个大纲项都能跳到真实存在的锚点。
 export function outlineOf(article, html) {
   const md = parser();
   const tokens = tokensFor(article,md);
-  const outline = [];const used = new Map();
+  const outline = [];
   for (let i=0;i<tokens.length;i++) {
     const block = tokens[i];const inline = tokens[i+1];
     if (block.type !== 'heading_open' || inline?.type !== 'inline') continue;
     const level = Number(String(block.tag).slice(1));
     if (level < 2 || level > 3) continue;
     const text = (inline.children||[]).map(t=>t.content).join('').trim();
-    if (!text) continue;
-    const count = (used.get(text)||0)+1;used.set(text,count);
-    outline.push({level,text,id:text+(count>1?`-${count}`:'')});
+    const id = block.attrGet('id');
+    if (!text || !id) continue;
+    outline.push({level,text,id});
   }
   if (!outline.length) return [];
   const present = new Set();let depth = 0;

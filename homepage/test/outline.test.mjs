@@ -14,6 +14,15 @@ test('大纲取正文的二、三级标题：id 与正文一致，一级标题�
   assert(!outline.some(item=>item.text.includes('这不是标题')),'代码块里的 # 行不进大纲');
 });
 
+test('大纲 id 直接取 obsidian_anchors 写入的值：一级标题同名时二、三级不漏项',()=>{
+  const body=['# 安装','','## 安装','','正文一。','','## 安装','','正文二。'].join('\n');
+  const article={id:'outline-dup-h1',body,refs:{},ref_targets:[],provider:'snapshot'};
+  const html=renderMarkdown(article,null,null);
+  assert(html.includes('<h1 id="安装">')&&html.includes('<h2 id="安装-2">')&&html.includes('<h2 id="安装-3">'),'正文锚点按全部级别标题累计重名');
+  const outline=outlineOf(article,html);
+  assert.deepEqual(outline.map(item=>[item.level,item.text,item.id]),[[2,'安装','安装-2'],[2,'安装','安装-3']],'两个二级标题都保留，id 与正文一致');
+});
+
 test('大纲只列文章自己的标题：嵌入文章的标题与被隐藏的空小节不算',async t=>{
   const OUTER=['---','title: 外层文章','---','开头','','## 会被隐藏的小节','','![[assets/documents/spec.docx]]','','## 保留的小节','','可见正文。','','## 外层小节','','![[内层文章]]'].join('\n');
   const INNER=['---','title: 内层文章','---','## 嵌入小节','','嵌入正文。'].join('\n');
