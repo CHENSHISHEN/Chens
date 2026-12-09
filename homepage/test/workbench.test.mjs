@@ -118,14 +118,14 @@ test('端到端：认证、ACL、正文更新、附件、撤回、导入失败�
     assert.equal((await request('/api/login',{method:'POST',body:{username:'chen',password:'wrong'}})).status,401);
     assert.equal((await request('/api/login',{method:'POST',origin:'https://other.test',body:{username:'chen',password:options.adminPassword}})).status,403);
   });
-  const update=(article,auth,overrides={},csrf=true)=>request('/api/admin/articles/'+article.id,{method:'PATCH',auth,csrf,body:{published:true,access:'public',kind:'knowledge',position:0,...overrides}});
+  const update=(article,auth,overrides={},csrf=true)=>request('/api/admin/articles/'+article.id,{method:'PATCH',auth,csrf,body:{published:true,access:'public',kind:'blog',position:0,...overrides}});
   await t.test('管理员写操作必须通过 CSRF；公开正文与受保护引用分开处理',async()=>{
     assert.equal((await update(publicArticle,admin,{},false)).status,403);
     assert.equal((await update(publicArticle,admin)).status,200);
     const page=await (await request('/notes/'+publicArticle.id)).text();
     assert(page.includes('公开文章'));assert(!page.includes('绝密标题'));assert(!page.includes('<script>alert'));
     assert(page.includes('id="中文标题"'));assert(page.includes('引用未发布或无权访问'));
-    assert.equal((await request('/notes/'+privateArticle.id)).status,404);
+    assert.equal((await request('/notes/'+privateArticle.id)).status,403,'知识库栏文章对游客输出无权访问页');
   });
   await t.test('游客搜索不泄露私有标题、正文或数量，附件须经所属文章权限判定',async()=>{
     const search=await (await request('/api/articles?q=PRIVATE_SENTINEL')).json();assert.deepEqual(search,[]);

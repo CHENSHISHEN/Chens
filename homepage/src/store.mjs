@@ -74,7 +74,8 @@ export class Store {
     const row = this.db.prepare('SELECT * FROM articles WHERE id=? AND active=1').get(id);
     return row ? { ...row, tags:JSON.parse(row.tags), refs:JSON.parse(row.refs),ref_targets:JSON.parse(row.ref_targets) } : null;
   }
-  canRead(article, user) { return Boolean(article?.active && (user?.role === 'admin' || (article.ready && article.published && (article.access === 'public' || (article.access === 'members' && user))))); }
+  // 知识库文章（kind='knowledge'）只对管理员可读：附件、嵌入引用与文章页共用此判定。
+  canRead(article, user) { return Boolean(article?.active && (user?.role === 'admin' || (article.kind !== 'knowledge' && article.ready && article.published && (article.access === 'public' || (article.access === 'members' && user))))); }
   articles(user, { query='', topic='', kind='' } = {}) {
     const {where,params}=articleFilter(user,{query,topic,kind});
     return this.db.prepare(`SELECT a.* FROM articles a WHERE ${where} ORDER BY position,updated DESC,id`).all(...params).map(a=>({...a,tags:JSON.parse(a.tags),refs:JSON.parse(a.refs)}));

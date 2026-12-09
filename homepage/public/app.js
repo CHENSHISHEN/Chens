@@ -20,7 +20,7 @@ function submit(form, handler) {
     try { await handler(fields(form)); } catch (error) { toast(error.message); const message=form.querySelector('.form-message'); if (message) message.textContent=error.message; } finally {button.disabled=false;}
   });
 }
-document.querySelectorAll('[data-login]').forEach(form=>submit(form,async data=> { await api('/api/login','POST',data); location.href='/'; }));
+document.querySelectorAll('[data-login]').forEach(form=>submit(form,async data=> { await api('/api/login','POST',data); location.href=form.dataset.login==='reload'?location.href:'/'; }));
 document.querySelectorAll('[data-update]').forEach(form=>submit(form,async data=> { await api(form.dataset.update,'PATCH',data); toast('已保存'); }));
 document.querySelectorAll('[data-create]').forEach(form=>submit(form,async data=> { await api(form.dataset.create,'POST',data); location.reload(); }));
 document.querySelectorAll('[data-password]').forEach(form=>submit(form,async data=> { await api('/api/account/password','POST',data); location.href='/login'; }));
@@ -211,6 +211,74 @@ if(searchModal){
       if(target)location.href=target.href;
     }
   });
+}
+
+// ===== 登录浮窗：在当前页弹出，不跳转；点浮窗外的区域或按 ESC 收起，继续以游客身份浏览 =====
+const loginModal=document.querySelector('[data-login-modal]');
+if(loginModal){
+  const loginForm=loginModal.querySelector('[data-login]');
+  const loginInput=loginModal.querySelector('input[name=username]');
+  let loginOpener;
+  function openLogin(){
+    if(!loginModal.hidden)return;
+    if(mobileMenu&&!mobileMenu.hidden)setMobileMenu(false); // 手机菜单里点登录：先收起菜单再开浮窗
+    loginOpener=document.activeElement;
+    loginModal.hidden=false;document.body.style.overflow='hidden';
+    loginForm.querySelector('.form-message').textContent='';
+    loginInput.focus();
+  }
+  function closeLogin(){
+    if(loginModal.hidden)return;
+    loginModal.hidden=true;document.body.style.overflow='';
+    loginOpener?.focus?.();
+  }
+  document.querySelectorAll('[data-login-trigger]').forEach(button=>button.addEventListener('click',openLogin));
+  loginModal.addEventListener('click',event=>{if(event.target===loginModal)closeLogin();});
+  loginModal.querySelectorAll('[data-login-close]').forEach(button=>button.addEventListener('click',closeLogin));
+  document.addEventListener('keydown',event=>{
+    if(loginModal.hidden)return;
+    if(event.key==='Escape'){event.preventDefault();closeLogin();}
+  });
+}
+
+// ===== 文章大纲：滚动时高亮当前小节（锚点 id 由服务端渲染，与正文标题一致） =====
+const readingToc=document.querySelector('[data-reading-toc]');
+if(readingToc){
+  // 窄屏默认收起顶部折叠块，宽屏常开（粘性侧栏）
+  const tocMedia=matchMedia('(min-width:1360px)');
+  const syncTocOpen=()=>{readingToc.open=tocMedia.matches;};
+  syncTocOpen();
+  tocMedia.addEventListener?.('change',syncTocOpen);
+  const tocLinks=new Map();
+  for(const link of readingToc.querySelectorAll('.toc-list a[href^="#"]')){
+    const raw=link.getAttribute('href').slice(1);
+    let id=raw;try{id=decodeURIComponent(raw);}catch{}
+    tocLinks.set(id,link);
+  }
+  // 只认文章自己的标题：文内嵌入（.embed）里的标题不参与高亮
+  const headings=[...document.querySelectorAll('.prose > h2[id], .prose > h3[id]')].filter(heading=>tocLinks.has(heading.id));
+  if(headings.length){
+    let current,pending=false;
+    const setCurrent=id=>{
+      if(current===id)return;current=id;
+      for(const [headingId,link] of tocLinks)link.classList.toggle('toc-current',headingId===id);
+      // 粘性侧栏里让当前项保持可见；顶部折叠块不因此滚动页面
+      if(id&&tocMedia.matches)tocLinks.get(id)?.scrollIntoView({block:'nearest'});
+    };
+    const update=()=>{
+      pending=false;
+      // 读到文章末尾时最后一节就是当前小节（短文章里末尾标题到不了视口上部）
+      if(innerHeight+scrollY>=document.documentElement.scrollHeight-2)return setCurrent(headings.at(-1).id);
+      // 否则取顶线（固定页头之下）最近的小节；文章顶部不高亮
+      let last='';
+      for(const heading of headings){if(heading.getBoundingClientRect().top<=110)last=heading.id;else break;}
+      setCurrent(last);
+    };
+    const schedule=()=>{if(!pending){pending=true;requestAnimationFrame(update);}};
+    addEventListener('scroll',schedule,{passive:true});
+    addEventListener('resize',schedule);
+    update();
+  }
 }
 
 // ===== 文章代码块复制按钮：由前端注入（服务端输出与 CSP 保持不变） =====

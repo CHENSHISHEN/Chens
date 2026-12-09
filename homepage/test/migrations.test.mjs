@@ -10,7 +10,7 @@ test('旧知识库迁移保留权限、回填本地元数据与索引，重启�
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'chen-migration-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const database=path.join(dir,'legacy.sqlite');const legacy=new DatabaseSync(database);
   legacy.exec(`CREATE TABLE articles (id TEXT PRIMARY KEY,title TEXT NOT NULL,topic TEXT NOT NULL,body TEXT NOT NULL,tags TEXT NOT NULL,refs TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,published INTEGER NOT NULL DEFAULT 0,access TEXT NOT NULL DEFAULT 'admin',kind TEXT NOT NULL DEFAULT 'knowledge',position INTEGER NOT NULL DEFAULT 0,updated TEXT NOT NULL,provider TEXT NOT NULL DEFAULT 'snapshot',source_key TEXT NOT NULL DEFAULT '',source_path TEXT NOT NULL DEFAULT '',source_sha TEXT NOT NULL DEFAULT '');
-    INSERT INTO articles(id,title,topic,body,tags,refs,updated,published,access,provider,source_sha) VALUES ('ready','旧文章','中文','数仓内容 [[关联]]','[]','{}','2026-11-11',1,'members','github','old-sha');
+    INSERT INTO articles(id,title,topic,body,tags,refs,updated,published,access,kind,provider,source_sha) VALUES ('ready','旧文章','中文','数仓内容 [[关联]]','[]','{}','2026-11-11',1,'members','blog','github','old-sha');
     INSERT INTO articles(id,title,topic,body,tags,refs,updated,published,access,provider,source_sha) VALUES ('pending','未同步文章','中文','','[]','{}','2026-11-11',0,'admin','github','pending-sha');`);
   legacy.close();
   let store=new Store(database);

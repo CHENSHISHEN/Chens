@@ -18,10 +18,10 @@ config.include=catalog(config).map(n=>n.source);
 exportContent(config);
 const {app,store,github,jobs,projects}=await createApp({database:path.join(temporary,'storage','qa.sqlite'),contentDir:config.output,publicUrl:url,adminUsername:'tester',adminPassword:'isolated-browser-test-password',githubFetch:async()=>{throw new Error('Browser fixtures must never contact GitHub');},projectsOwner:'fixture',projectsFetch:async()=>new Response(JSON.stringify(Array.from({length:25},(_,i)=>({id:i+1,name:`public-project-${i}`,owner:{login:'fixture'},private:false,description:'公开项目与中文简介',language:'JavaScript',stargazers_count:i,forks_count:2,pushed_at:new Date(Date.UTC(2026,0,i+1)).toISOString()}))))});
 store.importContent(config.output);
-store.db.prepare("UPDATE articles SET published=1,access='public'").run();
+store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog'").run();
 // 复制按钮与选中样式的正文夹具：外层文章带一个 bash 代码块并嵌入另一篇带代码块的文章（内容均为固定假值）。
 const copyNote=store.db.prepare('SELECT id FROM articles WHERE title=?').get('示例｜让文章更新直接生效').id;
-const copyBody=['外层说明，附一段命令。','','```bash','modprobe tcp_bbr   # 加载模块','sysctl -w net.ipv4.tcp_congestion_control=bbr','```','','![[知识如何连接#从一个问题出发]]'].join('\n');
+const copyBody=['外层说明，附一段命令。','','```bash','modprobe tcp_bbr   # 加载模块','sysctl -w net.ipv4.tcp_congestion_control=bbr','```','','## 部署步骤','','按大纲继续。','','![[知识如何连接#从一个问题出发]]'].join('\n');
 const copyCode='modprobe tcp_bbr   # 加载模块\nsysctl -w net.ipv4.tcp_congestion_control=bbr\n';
 store.db.prepare('UPDATE articles SET body=?,summary=? WHERE id=?').run(copyBody,'外层说明，附一段命令。',copyNote);
 store.db.prepare("UPDATE articles SET body=? WHERE title='示例｜知识如何连接'").run('## 从一个问题出发\n\n嵌入的文章里也有代码块：\n\n```bash\ncat > /etc/sysctl.d/99-bbr.conf <<EOF\nnet.ipv4.tcp_congestion_control = bbr\nEOF\n```\n');
@@ -89,10 +89,56 @@ try {
   const scrolledBox=await copyButton.boundingBox();
   assert(Math.abs(scrolledBox.x-buttonBox.x)<0.5&&Math.abs(scrolledBox.y-buttonBox.y)<0.5,'代码横向滚动时复制按钮不跟着滚走');
   await page.setViewportSize({width:1440,height:1080});
-  await page.goto(url+'/login');await page.getByLabel('用户名',{exact:true}).fill('tester');await page.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await page.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
+  // 文章大纲：只列文章自己的标题（嵌入文章的标题不算），点击定位不被页头盖住，滚动高亮当前小节。
+  await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();
+  assert.equal(await page.locator('.toc-list a').count(),1,'大纲只含文章自己的标题');
+  assert.equal(await page.locator('.toc-list a').first().getAttribute('href'),'#'+encodeURIComponent('部署步骤'));
+  assert.equal(await page.locator('.toc-list a:has-text("从一个问题出发")').count(),0,'嵌入文章的标题不进大纲');
+  await page.click('.toc-list a');
+  await page.waitForTimeout(900);
+  const headingTop=await page.evaluate(()=>document.querySelector('.prose > h2[id]').getBoundingClientRect().top);
+  assert(headingTop>=78,'点击大纲后标题不被固定页头盖住（top='+headingTop.toFixed(0)+'）');
+  assert(await page.evaluate(()=>document.querySelector('.toc-list a.toc-current')!==null),'滚动后大纲高亮当前小节');
+  await page.goto(url+'/login');const pageLogin=page.locator('.auth [data-login]');await pageLogin.getByLabel('用户名',{exact:true}).fill('tester');await pageLogin.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await pageLogin.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
-  const guest=await browser.newContext();await attach(guest);const guestPage=await guest.newPage();await guestPage.goto(url+'/knowledge');assert.equal(await guestPage.locator('.space-post').count(),2);await guest.close();
+  const guest=await browser.newContext();await attach(guest);const guestPage=await guest.newPage();await guestPage.goto(url+'/blog');assert.equal(await guestPage.locator('.space-post').count(),2);
+  // 登录浮窗：当前页弹出、地址不变；密码错误提示留在浮窗；ESC 收起后仍停留在当前页。
+  const guestUrl=guestPage.url();
+  await guestPage.click('.header-login');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'登录入口在当前页打开浮窗');
+  assert.equal(guestPage.url(),guestUrl,'浮窗打开不改变地址');
+  assert.equal(await guestPage.evaluate(()=>document.activeElement?.name),'username','打开浮窗后焦点落在用户名输入框');
+  await guestPage.fill('[data-login-modal] input[name=username]','tester');
+  await guestPage.fill('[data-login-modal] input[name=password]','wrong-password-value');
+  await guestPage.click('[data-login-modal] .button');
+  await guestPage.locator('[data-login-modal] .form-message').filter({hasText:/.+/}).waitFor();
+  assert((await guestPage.locator('[data-login-modal] .form-message').textContent()).includes('用户名或密码不正确'),'失败提示显示在浮窗里');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'登录失败后浮窗保持打开');
+  await guestPage.keyboard.press('Escape');
+  assert(await guestPage.locator('[data-login-modal]').isHidden(),'ESC 收起浮窗');
+  assert.equal(guestPage.url(),guestUrl,'收起浮窗后仍停留在当前页面');
+  // 手机：菜单里的登录先收起菜单再开浮窗。
+  await guestPage.setViewportSize({width:390,height:844});
+  await guestPage.click('.mobile-menu-toggle');
+  await guestPage.click('.mobile-auth');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'手机菜单登录打开浮窗');
+  assert(await guestPage.locator('.space-mobile-nav').isHidden(),'打开浮窗前先收起手机菜单');
+  await guestPage.keyboard.press('Escape');
+  // 知识库栏只有管理员可见：游客访问 /knowledge（含筛选参数）得到「无权访问」页，页内登录按钮直接打开浮窗。
+  const denied=await guestPage.goto(url+'/knowledge?topic=x&page=2');
+  assert.equal(denied.status(),403,'游客访问知识库栏返回 403');
+  assert((await guestPage.locator('.forbidden-page h1').textContent()).includes('只对主人开放'),'无权访问页点明只对主人开放');
+  assert((await guestPage.locator('.forbidden-page').innerText()).includes('私人数据底座'),'无权访问页说明知识库是私人数据底座');
+  assert(await guestPage.evaluate(()=>document.querySelector('.forbidden-art svg .forbidden-lock')!==null),'守门花园 SVG 动画存在');
+  assert.equal(await guestPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'无权访问页 390 宽不横向溢出');
+  assert.equal(await guestPage.locator('.forbidden-page [data-login-trigger]').count(),1,'游客版带登录按钮');
+  await guestPage.click('.forbidden-page [data-login-trigger]');
+  assert(await guestPage.locator('[data-login-modal]').isVisible(),'无权访问页的登录按钮打开当前页浮窗');
+  assert.ok(guestPage.url().startsWith(url+'/knowledge'),'从无权访问页打开浮窗不跳转');
+  await guestPage.keyboard.press('Escape');
+  assert(await guestPage.locator('[data-login-modal]').isHidden(),'ESC 收起浮窗');
+  await guestPage.close();await guest.close();
   await row.locator('[name=published]').check();
   const restored=page.waitForResponse(response=>response.request().method()==='PATCH'&&new URL(response.url()).pathname.startsWith('/api/admin/articles/')&&response.status()===200);
   await row.getByRole('button',{name:'保存',exact:true}).click();await restored;
@@ -127,6 +173,10 @@ try {
   await page.getByRole('link',{name:'下一页 →',exact:true}).click();assert.equal(await page.locator('.space-post').count(),24);
   const secondPage=await page.locator('.space-post .post-main-link').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
   assert.equal(firstPage.filter(id=>secondPage.includes(id)).length,0);assert.equal(new URL(page.url()).searchParams.get('page'),'2');
+  // 没有小节标题的文章不输出大纲，版面保持单栏居中。
+  await page.goto(url+'/notes/browser-note-010');await page.locator('.prose').waitFor();
+  assert.equal(await page.locator('[data-reading-toc]').count(),0,'无标题文章不输出大纲');
+  assert.equal(await page.locator('.reading-layout').count(),0,'无标题文章回到原版面');
   const filtered=new URL('/knowledge',url);filtered.searchParams.set('q','知识检索');filtered.searchParams.set('topic','分页主题');
   await page.goto(filtered.href);assert.equal(await page.locator('.space-post').count(),24);
   await page.getByRole('link',{name:'下一页 →',exact:true}).click();

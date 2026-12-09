@@ -69,7 +69,7 @@ globalThis.fetch=async input=>{
     for(let i=0;i<100&&jobs.latest()?.state!=='succeeded';i++)await new Promise(resolve=>setTimeout(resolve,20));
     assert.deepEqual(workerErrors,[]);assert.equal(jobs.latest().id,task.id);assert.equal(jobs.latest().state,'succeeded',jobs.latest().error);
     const article=store.articles({role:'admin'})[0];assert.equal(article.body,'worker 正文与搜索索引');assert.equal(article.ready,1);
-    store.db.prepare("UPDATE articles SET published=1,access='public'").run();assert.equal(store.articlePage(null,{query:'搜索索引'}).total,1);
+    store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog'").run();assert.equal(store.articlePage(null,{query:'搜索索引'}).total,1);
     const exited=once(worker,'exit');worker.postMessage({type:'stop'});await exited;
   }finally{await worker.terminate();}
 });

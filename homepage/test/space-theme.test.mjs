@@ -16,7 +16,7 @@ async function site(t,{articles=8}={}){
   const insert=store.db.prepare("INSERT INTO articles(id,title,topic,body,tags,refs,active,published,access,kind,position,updated,provider,ready,summary) VALUES (?,?,?,?,?,'{}',1,1,'public',?,?,?,'snapshot',1,?)");
   for(let i=0;i<articles;i++){
     const topic=TOPICS[i%TOPICS.length][0];
-    insert.run('n'+i,`文章标题${i}`,topic,'正文内容。'.repeat(120*(i+1)),JSON.stringify(['标签甲','标签乙','标签丙']),i%2?'blog':'knowledge',i,`2026-11-${String(10+i).padStart(2,'0')}T08:00:00Z`,`这是第${i}篇文章的摘要`);
+    insert.run('n'+i,`文章标题${i}`,topic,'正文内容。'.repeat(120*(i+1)),JSON.stringify(['标签甲','标签乙','标签丙']),'blog',i,`2026-11-${String(10+i).padStart(2,'0')}T08:00:00Z`,`这是第${i}篇文章的摘要`);
   }
   const send=(url,{cookie}={})=>request(app,url,{headers:cookie?{Cookie:cookie}:{}});
   return {app,store,send};
@@ -38,7 +38,7 @@ test('侧栏最多显示 6 个主题，按文章数从多到少',async t=>{
   const html=await(await send('/')).text();
   const side=html.slice(html.indexOf('class="space-sidebar"'),html.indexOf('</aside>'));
   assert.equal(side.split('class="topic-dot').length-1,6);
-  assert(side.includes('/knowledge?topic='));
+  assert(side.includes('/blog?topic='),'游客侧栏主题链接指向博客栏（知识库仅管理员可见）');
 });
 
 test('主题由 Cookie 决定，缺省与非法值回退为深色',async t=>{
@@ -120,6 +120,43 @@ test('代码块复制按钮由前端注入：服务端输出无按钮，页面�
   assert(css.includes('.code-copy{position:absolute'),'按钮绝对定位在预留空行里，不随代码横向滚动');
 });
 
+test('站点图标：head 声明同源 SVG 与 PNG 图标，静态文件可访问且不含脚本、样式或外部资源',async t=>{
+  const {send}=await site(t,{articles:1});
+  const html=await(await send('/')).text();
+  assert(html.includes('<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">'),'head 声明 SVG 图标');
+  assert(html.includes('<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">'),'head 声明 PNG 兜底图标');
+  const svgPage=await send('/assets/favicon.svg');
+  assert.equal(svgPage.status,200);assert.equal(svgPage.headers.get('content-type'),'image/svg+xml');
+  const svg=await svgPage.text();
+  assert(svg.includes('eab464'),'图标用主题琥珀色');
+  assert(!/<style|<script|url\(|\shref=|\ssrc=/i.test(svg),'SVG 内无样式、脚本或外部资源引用（xmlns 命名空间除外）');
+  const png=await send('/assets/favicon-32.png');
+  assert.equal(png.status,200);assert.equal(png.headers.get('content-type'),'image/png');
+  assert((await png.arrayBuffer()).byteLength>200,'PNG 兜底非空');
+});
+
+test('登录浮窗：游客页面带隐藏浮窗与按钮入口，登录成功刷新当前页；登录页保留原行为',async t=>{
+  const {app,send}=await site(t,{articles:1});
+  const html=await(await send('/')).text();
+  assert(html.includes('data-login-modal hidden'),'游客页面输出隐藏的登录浮窗');
+  assert(html.includes('role="dialog" aria-modal="true" aria-labelledby="login-modal-title"'),'浮窗带可读标题的对话框语义');
+  assert(html.includes('<form data-login="reload">'),'浮窗表单带刷新标记');
+  assert(html.includes('data-login-trigger'),'登录入口交给脚本打开浮窗');
+  assert(!/href="\/login"/.test(html),'游客页面不再用链接跳转登录');
+  assert(html.includes('autocomplete="current-password"'),'浮窗表单带 autocomplete');
+  const loginPage=await(await send('/login')).text();
+  assert(loginPage.includes('<form data-login>'),'/login 独立页保留原表单（登录成功仍跳首页）');
+  assert(loginPage.includes('data-login="reload"'),'/login 页也带隐藏浮窗，供页头入口使用');
+  const login=await request(app,'/api/login',{method:'POST',headers:{Origin:'http://localhost:4310','Content-Type':'application/json'},body:JSON.stringify({username:'owner',password:'space-theme-password'})});
+  assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];
+  const authed=await(await request(app,'/',{headers:{Cookie:cookie}})).text();
+  assert(!authed.includes('data-login-modal'),'登录后页面不再输出浮窗');
+  assert(!authed.includes('data-login-trigger'),'登录后页面没有浮窗入口');
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(css.includes('.login-modal{position:fixed'),'浮窗覆盖层样式存在');
+  assert(css.includes('.login-box{position:relative'),'浮窗卡片样式存在');
+});
+
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
   assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
   assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');
@@ -138,7 +175,8 @@ test('列表数据带预算阅读时长且不携带正文；按分类统计篇�
   const page=store.articlePage(null,{pageSize:4});
   assert(page.items.every(a=>!('body' in a)),'items 不应携带正文');
   assert(page.items.every(a=>Number.isInteger(a.minutes)&&a.minutes>=1),'items 应含预算好的阅读时长');
-  assert.deepEqual(store.kindCounts(null),{blog:2,knowledge:2});
+  assert.deepEqual(store.kindCounts(null),{blog:4,knowledge:0},'游客计数不含知识库栏');
+  assert.deepEqual(store.kindCounts({role:'admin'}),{blog:4,knowledge:0});
 });
 
 test('后台页面使用同一套新外壳并保留退出按钮',async t=>{

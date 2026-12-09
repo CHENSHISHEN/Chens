@@ -62,7 +62,7 @@ test('GitHub 本地读取：后台同步、原子版本、权限、附件和失�
   const send=(url,{method='GET',body,auth}={})=>request(app,url,{method,headers:{...(body?{Origin:'http://localhost:4310','Content-Type':'application/json'}:{}),...(auth?{Cookie:auth.cookie,'X-CSRF-Token':auth.csrf}:{})},body:body?JSON.stringify(body):undefined});
   const login=async(username,password)=>{const response=await send('/api/login',{method:'POST',body:{username,password}});assert.equal(response.status,200);return {...await response.json(),cookie:response.headers.get('set-cookie').split(';')[0]};};
   const admin=await login('admin','github-admin-password');
-  const setVisibility=(note,access='public',published=true)=>send('/api/admin/articles/'+note.id,{method:'PATCH',auth:admin,body:{published,access,kind:'knowledge',position:0}});
+  const setVisibility=(note,access='public',published=true)=>send('/api/admin/articles/'+note.id,{method:'PATCH',auth:admin,body:{published,access,kind:'blog',position:0}});
   const sync=async()=>{jobs.enqueue();const job=await jobs.runNext(github);assert.equal(job.state,'succeeded',job.error);return job;};
   let pub,secret,other;
   await t.test('连接只扫描目录、任务去重、未就绪不能展示',async()=>{
@@ -85,13 +85,13 @@ test('GitHub 本地读取：后台同步、原子版本、权限、附件和失�
     const response=await send('/notes/'+pub.id);const html=await response.text();assert.equal(response.status,200);assert(html.includes('VERSION_1'));assert(html.includes('远程公开文章'));
     assert(!html.includes('PRIVATE_GITHUB_SENTINEL'));assert(!html.includes('unit-only-token'));assert(!html.includes('secret.txt'));
     const publicList=await(await send('/api/articles')).json();assert.equal(publicList.length,1);assert.equal(publicList[0].title,'远程公开文章');
-    await send('/');await send('/knowledge');await send('/knowledge?q=VERSION_1');
+    await send('/');await send('/blog');await send('/blog?q=VERSION_1');
     const page=await(await send('/admin/source',{auth:admin})).text();assert(page.includes('GitHub 原文'));
     assert.equal(mock.calls.length,before);
   });
   await t.test('未授权正文、附件、搜索和来源不泄露内容或触发网络',async()=>{
     const before=mock.calls.length;
-    assert.equal((await send('/notes/'+secret.id)).status,404);
+    assert.equal((await send('/notes/'+secret.id)).status,403,'知识库栏文章对游客输出无权访问页');
     const assetId=Object.values(store.article(secret.id).refs).find(r=>r.kind==='asset').id;
     assert.equal((await send(`/media/${secret.id}/${assetId}`)).status,404);
     assert.equal((await send('/api/admin/source')).status,401);
@@ -158,7 +158,7 @@ test('GitHub 本地读取：后台同步、原子版本、权限、附件和失�
   });
   await t.test('GitHub断连时已同步页面可读，源文件删除在成功同步后撤回',async()=>{
     mock.setFailure(503);clock+=600000;const before=mock.calls.length;
-    for(const route of ['/','/knowledge','/knowledge?q=VERSION_3','/notes/'+pub.id])assert.equal((await send(route)).status,200);
+    for(const route of ['/','/blog','/blog?q=VERSION_3','/notes/'+pub.id])assert.equal((await send(route)).status,200);
     assert.equal(mock.calls.length,before);mock.setFailure(null);
     mock.files.delete('Mybase/wiki/主题/公开.md');await sync();
     assert.equal((await send('/notes/'+pub.id)).status,404);assert.equal(store.article(pub.id),null);

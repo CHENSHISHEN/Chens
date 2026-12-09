@@ -45,7 +45,7 @@ function seed(count, { warm = true } = {}) {
     topic: `topic-${i % 16}`, path: `wiki/note-${i}.md`, sha: 'a'.repeat(40),
   }));
   github.apply(source, { key, notes, assets: [] });
-  store.db.prepare("UPDATE articles SET published=1,access='public',body=?,summary=?,ready=1,content_sha=source_sha").run(body,summary(body));
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog',body=?,summary=?,ready=1,content_sha=source_sha").run(body,summary(body));
   if (warm) {
     const insert = store.db.prepare('INSERT INTO github_files VALUES (?,?,?,?)');
     store.db.exec('BEGIN');
@@ -79,9 +79,9 @@ try {
   for (const count of [403, 1000, 5000]) {
     console.error(`Measuring ${count} synthetic notes...`);
     seed(count);
-    await measure('/knowledge'); // Warm runtime code paths before recording.
+    await measure('/blog'); // Warm runtime code paths before recording.
     const samples = [];
-    for (let i = 0; i < 20; i++) samples.push(await measure('/knowledge'));
+    for (let i = 0; i < 20; i++) samples.push(await measure('/blog'));
     samples.sort((a, b) => a.ms - b.ms);
     const admin = store.user('fixture');
     const session = store.createSession(admin.id);
@@ -94,12 +94,12 @@ try {
   seed(403, { warm: false });
   results.coldHome = await measure('/');
   seed(403, { warm: false });
-  results.coldListing = await measure('/knowledge');
+  results.coldListing = await measure('/blog');
   seed(403, { warm: false });
-  results.coldSearch = await measure('/knowledge?q=searchable');
-  results.warmSearch = await measure('/knowledge?q=searchable');
+  results.coldSearch = await measure('/blog?q=searchable');
+  results.warmSearch = await measure('/blog?q=searchable');
   clock += 31_000;
-  results.expiredSearch = await measure('/knowledge?q=searchable');
+  results.expiredSearch = await measure('/blog?q=searchable');
   upstreamFails = true;
   clock += 31_000;
   results.expiredHomeDuringOutage = await measure('/');

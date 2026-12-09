@@ -26,7 +26,7 @@ test('同步后禁发附件不入库、不渲染为链接、不可下载，普�
   const job=await sync();assert.equal(job.state,'succeeded',job.error);
   assert.deepEqual(store.db.prepare('SELECT path FROM github_assets').all().map(r=>r.path),['Mybase/assets/images/ok.png']);
   assert.equal(store.db.prepare('SELECT origin FROM github_assets').get().origin,'数据库/Hive/ok.png');
-  store.db.prepare("UPDATE articles SET published=1,access='public' WHERE id=?").run(note.id);
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(note.id);
   const html=await(await send('/notes/'+note.id)).text();
   const okId=Object.values(store.article(note.id).refs).find(r=>r.kind==='asset').id;
   assert(html.includes(`/media/${note.id}/${okId}`));
@@ -38,7 +38,7 @@ test('同步后禁发附件不入库、不渲染为链接、不可下载，普�
 test('旧记录与未核验记录即使被正文引用也不能下载，管理员同样被拒绝',async t=>{
   const {store,send,admin,sync,connect}=await harness(t,vault(JSON.stringify(MANIFEST)));
   const note=(await connect()).notes[0];assert.equal((await sync()).state,'succeeded');
-  store.db.prepare("UPDATE articles SET published=1,access='public' WHERE id=?").run(note.id);
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(note.id);
   const key=store.article(note.id).source_key;
   const insert=store.db.prepare('INSERT INTO github_assets(id,source_key,path,mime,source_sha,origin) VALUES (?,?,?,?,?,?)');
   insert.run('legacy-docx',key,'Mybase/assets/documents/spec.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document','','');
@@ -72,7 +72,7 @@ test('快照模式：Office 与简历附件同样不可下载',async t=>{
   insertAsset.run('a-ok','图.png','image/png',Buffer.from('OK'));
   insertAsset.run('a-docx','规格.docx','application/octet-stream',Buffer.from('X'));
   insertAsset.run('a-cv','20230629_C00197005-邓俊-ETL工程师.pdf','application/pdf',Buffer.from('X'));
-  store.db.prepare("INSERT INTO articles(id,title,topic,body,tags,refs,active,published,access,kind,position,updated,provider,ready) VALUES ('n1','快照','主题','正文','[]','{}',1,1,'public','knowledge',0,'2026-01-01','snapshot',1)").run();
+  store.db.prepare("INSERT INTO articles(id,title,topic,body,tags,refs,active,published,access,kind,position,updated,provider,ready) VALUES ('n1','快照','主题','正文','[]','{}',1,1,'public','blog',0,'2026-01-01','snapshot',1)").run();
   for(const id of ['a-ok','a-docx','a-cv'])store.db.prepare('INSERT INTO article_assets VALUES (?,?)').run('n1',id);
   assert.equal((await send('/media/n1/a-ok')).status,200);
   for(const id of ['a-docx','a-cv']){
