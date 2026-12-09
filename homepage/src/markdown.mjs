@@ -1,7 +1,30 @@
 import MarkdownIt from 'markdown-it';
 import sanitize from 'sanitize-html';
 import path from 'node:path';
+import hljs from 'highlight.js/lib/core';
+import bash from 'highlight.js/lib/languages/bash';
+import python from 'highlight.js/lib/languages/python';
+import sql from 'highlight.js/lib/languages/sql';
+import json from 'highlight.js/lib/languages/json';
+import yaml from 'highlight.js/lib/languages/yaml';
+import javascript from 'highlight.js/lib/languages/javascript';
+import typescript from 'highlight.js/lib/languages/typescript';
+import css from 'highlight.js/lib/languages/css';
+import xml from 'highlight.js/lib/languages/xml';
+import markdownLang from 'highlight.js/lib/languages/markdown';
+import dockerfile from 'highlight.js/lib/languages/dockerfile';
+import nginx from 'highlight.js/lib/languages/nginx';
+import ini from 'highlight.js/lib/languages/ini';
+import diff from 'highlight.js/lib/languages/diff';
+import java from 'highlight.js/lib/languages/java';
+import scala from 'highlight.js/lib/languages/scala';
+import go from 'highlight.js/lib/languages/go';
+import c from 'highlight.js/lib/languages/c';
 import { esc,hash } from './common.mjs';
+
+// 常用语法的子集（含各自的别名如 sh/py/js/ts/yml/html）；其余语言回落为转义后的纯代码块。
+const HIGHLIGHT_LANGUAGES={bash,python,sql,json,yaml,javascript,typescript,css,xml,markdown:markdownLang,dockerfile,nginx,ini,diff,java,scala,go,c};
+for(const [name,definition] of Object.entries(HIGHLIGHT_LANGUAGES))hljs.registerLanguage(name,definition);
 
 const tokenCache=new Map();let cachedBytes=0;
 function tokensFor(article,md){
@@ -17,7 +40,15 @@ function tokensFor(article,md){
 }
 
 export function parser() {
-  const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+  const md = new MarkdownIt({
+    html: false, linkify: true, breaks: false,
+    // 高亮在 parse 阶段完成并随 token 缓存复用；输出只含 span+class（经 sanitize 保留，CSP 无内联样式）。
+    // 返回空串时 fence 渲染器回落为转义后的纯代码，未知语言与空语言一致。
+    highlight: (value, lang) => {
+      const name = String(lang || '').toLowerCase().split(/[\s{]/)[0];
+      return name && hljs.getLanguage(name) ? hljs.highlight(value, { language: name, ignoreIllegals: true }).value : '';
+    },
+  });
   md.inline.ruler.before('link', 'wiki', (state, silent) => {
     const start = state.pos;
     const embed = state.src.startsWith('![[', start);

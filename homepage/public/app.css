@@ -85,9 +85,19 @@ form label{margin:14px 0}
 .form-message{font-size:12px;margin-top:12px;color:#ee9999}
 .reading{max-width:800px;margin:32px auto 0}
 .back{font-size:12px;color:var(--muted);display:inline-block;margin-bottom:28px}
-.reading h1{font-size:34px;line-height:1.5;margin:14px 0 18px;overflow-wrap:anywhere}
-.reading-meta{display:flex;flex-wrap:wrap;gap:15px;color:var(--muted);font-size:11px;padding-bottom:25px;border-bottom:1px solid var(--line)}
-.reading-meta>span{color:var(--purple)}
+/* 文章标题卡片（参考 Devosfera 的 PostDetails 头图卡片）：顶部橙色极光、渐变标题、标签胶囊与信息块 */
+.reading-header{position:relative;overflow:hidden;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:24px;background:color-mix(in srgb,var(--panel) 55%,transparent);padding:34px 30px 26px;margin:14px 0 26px;text-align:center}
+.reading-header::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(56% 92% at 16% 0%,color-mix(in oklab,var(--accent) 15%,transparent),transparent 62%),radial-gradient(50% 72% at 86% 4%,color-mix(in oklab,var(--accent) 8%,transparent),transparent 66%)}
+.reading-header>*{position:relative}
+.reading-eyebrow{justify-content:center}
+.reading-title{font-size:34px;line-height:1.45;margin:10px 0 18px;overflow-wrap:anywhere;letter-spacing:.2px}
+.reading-title-accent{background-image:linear-gradient(94deg,var(--accent) 10%,color-mix(in oklab,var(--accent) 40%,var(--text)) 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.reading-tags{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 20px}
+.reading-tag{display:inline-flex;align-items:center;gap:4px;padding:4px 12px;border:1px solid color-mix(in srgb,var(--accent) 32%,transparent);border-radius:999px;background:color-mix(in srgb,var(--accent) 7%,transparent);color:var(--accent);font-size:12px;font-weight:600;letter-spacing:.3px}
+.reading-tag::before{content:'#';opacity:.55;font-weight:400}
+.reading-meta{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;font-size:12px}
+.reading-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid color-mix(in srgb,var(--line) 85%,transparent);border-radius:10px;background:color-mix(in srgb,var(--subtle) 60%,transparent);color:var(--muted)}
+.reading-chip svg{color:var(--accent);opacity:.85}
 .prose{font-size:15px;line-height:2.05;overflow-wrap:anywhere;padding-top:24px}
 .prose p{margin:15px 0}
 .prose h1,.prose h2,.prose h3,.prose h4{margin:30px 0 15px;line-height:1.6}
@@ -95,9 +105,20 @@ form label{margin:14px 0}
 .prose h2{font-size:23px}
 .prose h3{font-size:19px}
 .prose a{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
-.prose code{background:var(--subtle);border:1px solid var(--line);border-radius:4px;padding:2px 5px;font-size:.88em}
+.prose code{background:color-mix(in srgb,var(--accent) 9%,var(--subtle));border:1px solid color-mix(in srgb,var(--accent) 18%,var(--line));border-radius:4px;padding:2px 5px;font-size:.88em;color:color-mix(in srgb,var(--accent) 62%,var(--text))}
 .prose pre{padding:20px;overflow:auto;background:#0c0d12;border:1px solid var(--line);border-radius:8px;line-height:1.7}
-.prose pre code{padding:0;border:0;background:none}
+.prose pre code{padding:0;border:0;background:none;color:#d6dae2;font-size:.88em}
+/* 语法高亮（highlight.js 类名）：与深橙主题呼应的暖色代码盘，代码块底色在两个主题下都保持深色 */
+.prose .hljs-comment,.prose .hljs-quote{color:#7e8590;font-style:italic}
+.prose .hljs-keyword,.prose .hljs-selector-tag,.prose .hljs-literal,.prose .hljs-doctag,.prose .hljs-formula{color:#ff9d68}
+.prose .hljs-string,.prose .hljs-regexp,.prose .hljs-addition,.prose .hljs-attribute,.prose .hljs-meta .hljs-string{color:#e9c878}
+.prose .hljs-number,.prose .hljs-symbol,.prose .hljs-bullet,.prose .hljs-link,.prose .hljs-selector-attr,.prose .hljs-selector-pseudo{color:#c99be6}
+.prose .hljs-title,.prose .hljs-title.function_,.prose .hljs-title.class_,.prose .hljs-built_in,.prose .hljs-type,.prose .hljs-name,.prose .hljs-section{color:#83c7e0}
+.prose .hljs-attr,.prose .hljs-property,.prose .hljs-variable,.prose .hljs-template-variable,.prose .hljs-params,.prose .hljs-selector-id,.prose .hljs-selector-class{color:#cdd3dd}
+.prose .hljs-meta,.prose .hljs-punctuation,.prose .hljs-operator{color:#98a0ad}
+.prose .hljs-deletion{color:#e0705e}
+.prose .hljs-emphasis{font-style:italic}
+.prose .hljs-strong{font-weight:700}
 .prose blockquote{margin:20px 0;border-left:3px solid var(--purple);background:#b399dc08;padding:5px 20px;color:var(--muted)}
 .prose table{display:block;overflow:auto;border-collapse:collapse;margin:20px 0;font-size:13px}
 .prose th,.prose td{border:1px solid var(--line);padding:9px 14px}
@@ -159,7 +180,7 @@ form label{margin:14px 0}
 @media(min-width:1550px){.note-card{padding:25px}}
 @media(max-width:1150px){.article-row,.app-row{flex-wrap:wrap}.article-row .row-info{flex-basis:100%}.app-row>label:not(.check){min-width:120px}}
 @media(max-width:850px){.topic-row{flex-wrap:wrap}.app-grid{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:600px){.header-right>.online,.user small{display:none}.note-grid,.account-grid,.publisher-layout{grid-template-columns:1fr}.note-card{padding:20px}.app-grid{grid-template-columns:repeat(2,1fr)}.app-card{padding:16px 12px}.section-title h2 small{display:none}.search{padding-left:10px}.search input{font-size:12px;width:100%}.search button{padding:8px;font-size:11px}.filters>span{width:100%;margin-top:8px}.reading h1{font-size:27px}.prose{font-size:14px}.stats{gap:8px}.stats>div{padding:12px}.stats strong{font-size:25px}.stats span{font-size:9px}.article-row{gap:9px}.article-row select{max-width:110px}.order{width:55px}.topic-row .row-info{flex-basis:100%}.topic-row label:not(.check){min-width:120px}.app-row{gap:10px}.app-row>label:not(.check){flex-basis:100%}.admin-filter{max-width:155px}.panel{padding:20px}.auth{margin:35px auto}.auth h1{font-size:24px}.about-panel{flex-direction:column;align-items:flex-start}.text-stats{gap:15px}.publisher-shell{padding:18px}.publisher-catalog{max-height:55vh}}
+@media(max-width:600px){.header-right>.online,.user small{display:none}.note-grid,.account-grid,.publisher-layout{grid-template-columns:1fr}.note-card{padding:20px}.app-grid{grid-template-columns:repeat(2,1fr)}.app-card{padding:16px 12px}.section-title h2 small{display:none}.search{padding-left:10px}.search input{font-size:12px;width:100%}.search button{padding:8px;font-size:11px}.filters>span{width:100%;margin-top:8px}.reading-title{font-size:24px}.reading-header{padding:24px 18px 20px;border-radius:18px}.prose{font-size:14px}.stats{gap:8px}.stats>div{padding:12px}.stats strong{font-size:25px}.stats span{font-size:9px}.article-row{gap:9px}.article-row select{max-width:110px}.order{width:55px}.topic-row .row-info{flex-basis:100%}.topic-row label:not(.check){min-width:120px}.app-row{gap:10px}.app-row>label:not(.check){flex-basis:100%}.admin-filter{max-width:155px}.panel{padding:20px}.auth{margin:35px auto}.auth h1{font-size:24px}.about-panel{flex-direction:column;align-items:flex-start}.text-stats{gap:15px}.publisher-shell{padding:18px}.publisher-catalog{max-height:55vh}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .publisher-file[hidden]{display:none}
 .prose code,.publisher-preview,.publisher-log{font-family:"Cascadia Code",Consolas,system-ui,monospace}

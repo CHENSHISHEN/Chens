@@ -50,6 +50,7 @@ const ICONS={
   external:'M14 3h7v7m0-7L10 14M10 3H4a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-6',
   star:'m12 3 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z',
   clock:'M12 8v5l3 2m7-3a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+  calendar:'M8 2v4m8-4v4M3 8h18M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1m-2 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
   moon:'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',
   menu:'M4 6h16M4 12h16M4 18h16',
@@ -62,6 +63,16 @@ const TOPIC_ICON={purple:'database',amber:'spark',green:'terminal',blue:'pen'};
 const topicColor=key=>COLORS[[...String(key)].reduce((n,c)=>n+c.codePointAt(0),0)%COLORS.length];
 const spaceDate=value=>new Date(value).toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Shanghai'}).replaceAll('/','.');
 const minutes=chars=>Math.max(1,Math.ceil((chars||0)/350));
+// 标题开头几个词做橙色渐变（参考 Devosfera 的 post-title）：优先在冒号/竖线/破折号等自然断点切开，
+// 英文按空格取前三词；没有合适断点时整段作为渐变段（退化为整个标题的橙→白过渡）。
+function splitTitle(title){
+  const match=/^([\s\S]{2,40}?)([:：|｜—–])(?!\/)/.exec(title);
+  if(match&&match[1].length<=Math.max(8,Math.floor(title.length*0.6)))return [title.slice(0,match[1].length),title.slice(match[1].length)];
+  const words=title.split(' ');
+  if(words.length===2&&words[0])return [words[0],' '+words[1]];
+  if(words.length>=4&&words.slice(0,3).join(' ').length<=title.length*0.6)return [words.slice(0,3).join(' '),' '+words.slice(3).join(' ')];
+  return [title,''];
+}
 
 export function postCard(a,{labels=new Map(),featured=false}={}){
   const color=topicColor(a.topic);
@@ -127,9 +138,10 @@ ${cards(result.items,ctx.store)}${pagination(result, base, { query, topic })}`, 
 export function note(ctx, article) {
   const label=ctx.store.topics().find(t=>t.key === article.topic)?.label || article.topic;
   const color=topicColor(article.topic);
+  const [accentText,restText]=splitTitle(article.title);
   return layout(article.title, `<div class="page-topline"><a href="/${article.kind === 'blog' ? 'blog' : 'knowledge'}">${article.kind === 'blog' ? '博客' : '知识库'}</a><span class="mono">${esc(label)}</span></div>
-<article class="reading"><a class="back" href="/${article.kind === 'blog' ? 'blog' : 'knowledge'}">← 返回${article.kind === 'blog' ? '博客' : '知识库'}</a><div class="post-eyebrow reading-eyebrow"><span class="content-category ${color}">${icon(TOPIC_ICON[color],13)}${esc(label)}</span>${article.published&&article.ready!==0?'':`<span class="example-label">${esc(stateLabel(article))}</span>`}</div>
-<h1>${esc(article.title)}</h1><div class="reading-meta"><time>${spaceDate(article.updated)}</time><span>${icon('clock',12)} ${minutes(article.body?.length)} 分钟阅读</span>${article.tags.map(t => `<span>#${esc(t)}</span>`).join('')}</div>
+<article class="reading"><a class="back" href="/${article.kind === 'blog' ? 'blog' : 'knowledge'}">← 返回${article.kind === 'blog' ? '博客' : '知识库'}</a><header class="reading-header ${color}"><div class="post-eyebrow reading-eyebrow"><span class="content-category ${color}">${icon(TOPIC_ICON[color],13)}${esc(label)}</span>${article.published&&article.ready!==0?'':`<span class="example-label">${esc(stateLabel(article))}</span>`}</div>
+<h1 class="reading-title"><span class="reading-title-accent">${esc(accentText)}</span>${esc(restText)}</h1>${article.tags.length?`<div class="reading-tags">${article.tags.map(t => `<span class="reading-tag">${esc(t)}</span>`).join('')}</div>`:''}<div class="reading-meta"><span class="reading-chip">${icon('calendar',12)}<time>${spaceDate(article.updated)}</time></span><span class="reading-chip">${icon('clock',12)}<span>${minutes(article.body?.length)} 分钟阅读</span></span></div></header>
 <div class="prose">${renderMarkdown(article,ctx.user,ctx.store)}</div>
 </article>`, {...ctx,active:article.kind === 'blog'?'blog':'knowledge'});
 }
