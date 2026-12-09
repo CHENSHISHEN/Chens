@@ -83,7 +83,7 @@ test('文章页代码块带语法高亮且输出保持净化，标题卡片结�
   assert(colon.includes('<span class="reading-title-accent">公网 VPS 初始化</span>：从装系统到安全基线</h1>'),'冒号前段作渐变');
 });
 
-test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑底色块，光晕焦点色加深',async t=>{
+test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑底色块，光晕焦点色还原为加深前亮度',async t=>{
   const {send}=await site(t,{articles:1});
   const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
   const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
@@ -93,7 +93,31 @@ test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑�
   const tileHover=bodyOf('.module-tile:hover');
   assert(tileHover&&!tileHover.includes('var(--subtle)'),'模块磁贴悬停不再铺灰黑底色块');
   assert(bodyOf('.module-tile:hoverstrong').includes('color:var(--accent)'),'磁贴标题悬停变橙黄');
-  assert(bodyOf('.site-cursor-glow').includes('var(--accent)18%'),'光晕焦点色加深到 18%');
+  const glow=bodyOf('.site-cursor-glow');
+  assert(glow.includes('var(--accent)8%,transparent)0%'),'光晕焦点色还原为 8%');
+  assert(glow.includes('var(--accent)3%,transparent)40%'),'光晕外圈还原为 3%');
+});
+
+test('选中文字：全站琥珀黄底深色字，代码块里高亮 span 单独命中选中样式且对比度达标',async t=>{
+  const {send}=await site(t,{articles:1});
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(/[^a-z]::selection\{background:#eab464;color:#111218\}/.test(css),'全站选中：琥珀黄底 + 深色字');
+  assert(css.includes('.prosepre::selection{background:#eab464;color:#111218}'),'代码块里 code 与每个高亮 span 命中选中样式');
+  const luminance=hex=>{const c=[1,3,5].map(i=>Number.parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4);return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];};
+  const contrast=(a,b)=>{const [x,y]=[luminance(a),luminance(b)].sort((m,n)=>n-m);return (x+0.05)/(y+0.05);};
+  assert(contrast('#111218','#eab464')>=7,'选中文字对比度 ≥ 7:1（实际 9.98:1）');
+});
+
+test('代码块复制按钮由前端注入：服务端输出无按钮，页面加载 app.js 负责注入',async t=>{
+  const {store,send}=await site(t,{articles:1});
+  store.db.prepare("UPDATE articles SET body=? WHERE id='n0'").run('```bash\necho hi && whoami\n```\n\n行内 `code` 文本。');
+  const html=await(await send('/notes/n0')).text();
+  assert(html.includes('<pre><code class="language-bash">'),'fence 输出保持原结构');
+  assert(!html.includes('code-copy'),'服务端不注入复制按钮');
+  assert(html.includes('/assets/app.js'),'页面加载 app.js，由它注入按钮');
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(css.includes('.code-block{position:relative}'),'按钮定位在相对容器上');
+  assert(css.includes('.code-copy{position:absolute'),'按钮绝对定位在预留空行里，不随代码横向滚动');
 });
 
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
