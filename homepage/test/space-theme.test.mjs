@@ -82,6 +82,19 @@ test('文章页代码块带语法高亮且输出保持净化，标题卡片结�
   assert(colon.includes('<span class="reading-title-accent">公网 VPS 初始化</span>：从装系统到安全基线</h1>'),'冒号前段作渐变');
 });
 
+test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑底色块，光晕焦点色加深',async t=>{
+  const {send}=await site(t,{articles:1});
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
+  const hover=bodyOf('.sidebar-links a:hover');
+  assert(hover&&!hover.includes('var(--subtle)'),'侧栏悬停不再铺灰黑底色块');
+  assert(hover.includes('color:var(--accent)'),'侧栏悬停文字用选中态的橙黄主题色');
+  const tileHover=bodyOf('.module-tile:hover');
+  assert(tileHover&&!tileHover.includes('var(--subtle)'),'模块磁贴悬停不再铺灰黑底色块');
+  assert(bodyOf('.module-tile:hoverstrong').includes('color:var(--accent)'),'磁贴标题悬停变橙黄');
+  assert(bodyOf('.site-cursor-glow').includes('var(--accent)18%'),'光晕焦点色加深到 18%');
+});
+
 test('列表数据带正文长度，用于阅读时长；按分类统计篇数',async t=>{
   const {store}=await site(t,{articles:4});
   const page=store.articlePage(null,{pageSize:4});
