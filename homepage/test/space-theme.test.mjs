@@ -108,6 +108,18 @@ test('选中文字：全站琥珀黄底深色字，代码块里高亮 span 单�
   assert(contrast('#111218','#eab464')>=7,'选中文字对比度 ≥ 7:1（实际 9.98:1）');
 });
 
+test('代码块复制按钮由前端注入：服务端输出无按钮，页面加载 app.js 负责注入',async t=>{
+  const {store,send}=await site(t,{articles:1});
+  store.db.prepare("UPDATE articles SET body=? WHERE id='n0'").run('```bash\necho hi && whoami\n```\n\n行内 `code` 文本。');
+  const html=await(await send('/notes/n0')).text();
+  assert(html.includes('<pre><code class="language-bash">'),'fence 输出保持原结构');
+  assert(!html.includes('code-copy'),'服务端不注入复制按钮');
+  assert(html.includes('/assets/app.js'),'页面加载 app.js，由它注入按钮');
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  assert(css.includes('.code-block{position:relative}'),'按钮定位在相对容器上');
+  assert(css.includes('.code-copy{position:absolute'),'按钮绝对定位在预留空行里，不随代码横向滚动');
+});
+
 test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
   assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
   assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');

@@ -19,6 +19,12 @@ exportContent(config);
 const {app,store,github,jobs,projects}=await createApp({database:path.join(temporary,'storage','qa.sqlite'),contentDir:config.output,publicUrl:url,adminUsername:'tester',adminPassword:'isolated-browser-test-password',githubFetch:async()=>{throw new Error('Browser fixtures must never contact GitHub');},projectsOwner:'fixture',projectsFetch:async()=>new Response(JSON.stringify(Array.from({length:25},(_,i)=>({id:i+1,name:`public-project-${i}`,owner:{login:'fixture'},private:false,description:'公开项目与中文简介',language:'JavaScript',stargazers_count:i,forks_count:2,pushed_at:new Date(Date.UTC(2026,0,i+1)).toISOString()}))))});
 store.importContent(config.output);
 store.db.prepare("UPDATE articles SET published=1,access='public'").run();
+// 复制按钮与选中样式的正文夹具：外层文章带一个 bash 代码块并嵌入另一篇带代码块的文章（内容均为固定假值）。
+const copyNote=store.db.prepare('SELECT id FROM articles WHERE title=?').get('示例｜让文章更新直接生效').id;
+const copyBody=['外层说明，附一段命令。','','```bash','modprobe tcp_bbr   # 加载模块','sysctl -w net.ipv4.tcp_congestion_control=bbr','```','','![[知识如何连接#从一个问题出发]]'].join('\n');
+const copyCode='modprobe tcp_bbr   # 加载模块\nsysctl -w net.ipv4.tcp_congestion_control=bbr\n';
+store.db.prepare('UPDATE articles SET body=?,summary=? WHERE id=?').run(copyBody,'外层说明，附一段命令。',copyNote);
+store.db.prepare("UPDATE articles SET body=? WHERE title='示例｜知识如何连接'").run('## 从一个问题出发\n\n嵌入的文章里也有代码块：\n\n```bash\ncat > /etc/sysctl.d/99-bbr.conf <<EOF\nnet.ipv4.tcp_congestion_control = bbr\nEOF\n```\n');
 const publishFile=path.join(temporary,'publish.json');
 fs.writeFileSync(publishFile,JSON.stringify({...config,include:[]}));
 const publisher=createPublisherApp({filename:publishFile,origin:`http://127.0.0.1:${publisherPort}`});
@@ -43,6 +49,46 @@ try {
   const overflow=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'页面横向溢出：'+page.url());
   await page.goto(url);await page.locator('.space-post').first().waitFor();assert.equal(await page.locator('.space-post').count(),3);await overflow();
   fs.mkdirSync('.local',{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'.local/qa-desktop.png',fullPage:true});
+  // 文章代码块复制按钮：前端注入、复制原文、键盘可用、失败有提示；390 宽不溢出、按钮不压代码也不跟着滚走。
+  await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();await overflow();
+  assert.equal(await page.locator('.prose pre').count(),2,'外层与嵌入文章的代码块都渲染');
+  assert.equal(await page.locator('.code-copy').count(),2,'每个代码块都有复制按钮');
+  assert.equal(await page.locator('.code-copy').first().getAttribute('aria-label'),'复制代码');
+  const selection=await page.evaluate(() => {
+    const pair=el=>{const s=getComputedStyle(el,'::selection');return s.backgroundColor+'/'+s.color;};
+    return {paragraph:pair(document.querySelector('.prose p')),code:pair(document.querySelector('.prose pre code')),highlight:pair(document.querySelector('.prose [class*=hljs]')),input:pair(document.querySelector('[data-search-input]'))};
+  });
+  for(const [part,value] of Object.entries(selection))assert.equal(value,'rgb(234, 180, 100)/rgb(17, 18, 24)',`${part} 选中样式为琥珀黄底深色字`);
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:url});
+  const copyButton=page.locator('.code-copy').first();
+  await copyButton.click();await page.waitForFunction(() => document.querySelector('.code-copy').textContent==='已复制');
+  assert.equal(await page.evaluate(code => navigator.clipboard.readText().then(text => text===code),copyCode),true,'复制的内容等于代码原文');
+  await page.getByRole('status').filter({hasText:'已复制'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('.code-copy').textContent==='复制',null,{timeout:3000});
+  await page.evaluate(() => document.querySelector('.back').focus());
+  let reached=false;for(let i=0;i<40&&!reached;i++){await page.keyboard.press('Tab');reached=await page.evaluate(() => document.activeElement?.classList.contains('code-copy'));}
+  assert(reached,'复制按钮可经 Tab 聚焦');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.code-copy').textContent==='已复制');
+  assert.equal(await page.evaluate(code => navigator.clipboard.readText().then(text => text===code),copyCode),true,'回车触发复制');
+  await page.waitForFunction(() => document.querySelector('.code-copy').textContent==='复制',null,{timeout:3000});
+  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{configurable:true,get:() => undefined}));
+  await copyButton.click();await page.getByRole('status').filter({hasText:'复制失败'}).waitFor();
+  assert.equal(await copyButton.textContent(),'复制','复制失败时不显示已复制，改为可见提示');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(url+'/notes/'+copyNote);await overflow();
+  assert(await page.evaluate(() => {
+    const pre=[...document.querySelectorAll('.prose pre')].find(n => n.textContent.includes('modprobe'));
+    const rect=pre.parentElement.querySelector('.code-copy').getBoundingClientRect();
+    const line=document.createRange();line.selectNodeContents(document.createTreeWalker(pre.querySelector('code'),NodeFilter.SHOW_TEXT).nextNode());
+    const lineRect=line.getBoundingClientRect();
+    return rect.bottom<=lineRect.top||rect.top>=lineRect.bottom||rect.left>=lineRect.right||rect.right<=lineRect.left;
+  }),'390 宽下复制按钮不遮住代码第一行');
+  const buttonBox=await copyButton.boundingBox();
+  await page.locator('.prose pre').first().evaluate(n => { n.scrollLeft=n.scrollWidth; });
+  const scrolledBox=await copyButton.boundingBox();
+  assert(Math.abs(scrolledBox.x-buttonBox.x)<0.5&&Math.abs(scrolledBox.y-buttonBox.y)<0.5,'代码横向滚动时复制按钮不跟着滚走');
+  await page.setViewportSize({width:1440,height:1080});
   await page.goto(url+'/login');await page.getByLabel('用户名',{exact:true}).fill('tester');await page.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await page.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();

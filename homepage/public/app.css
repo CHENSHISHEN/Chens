@@ -122,6 +122,14 @@ form label{margin:14px 0}
 /* 代码块里选中文字：语法高亮的颜色写在各个 span 上，::selection 的文字色不会盖到子元素，
    用后代选择器让 code 与每个高亮 span 自己命中选中样式；底色与全站一致，深色字保证可读 */
 .prose pre ::selection{background:#eab464;color:#111218}
+/* 代码块复制按钮：由 app.js 前端注入（服务端输出与 CSP 不变）；.code-block 相对定位，
+   按钮绝对定位在代码块右上角预留的空行里，不随代码横向滚动、不遮住代码 */
+.code-block{position:relative}
+.prose .code-block pre{padding-top:48px}
+.code-copy{position:absolute;top:9px;right:10px;padding:4px 11px;border:1px solid #ffffff24;border-radius:6px;background:#191a22d9;color:#b6bbc6;font-size:11px;line-height:1.5;-webkit-user-select:none;user-select:none;transition:border-color .15s,color .15s}
+/* 代码块在两个主题下都是深色底，按钮沿用同一组深色底配色；触屏设备没有 hover，按钮保持可见 */
+.code-copy::after{content:'';position:absolute;inset:-6px -8px}
+.code-block:hover .code-copy,.code-copy:hover,.code-copy:focus-visible,.code-copy[data-copied]{border-color:#eab46480;color:#eab464}
 .prose blockquote{margin:20px 0;border-left:3px solid var(--purple);background:#b399dc08;padding:5px 20px;color:var(--muted)}
 .prose table{display:block;overflow:auto;border-collapse:collapse;margin:20px 0;font-size:13px}
 .prose th,.prose td{border:1px solid var(--line);padding:9px 14px}

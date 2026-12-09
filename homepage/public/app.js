@@ -212,3 +212,22 @@ if(searchModal){
     }
   });
 }
+
+// ===== 文章代码块复制按钮：由前端注入（服务端输出与 CSP 保持不变） =====
+const prose=document.querySelector('.prose');
+if(prose)for(const pre of prose.querySelectorAll('pre')){
+  const box=document.createElement('div');box.className='code-block';
+  pre.before(box);box.append(pre);
+  const copy=document.createElement('button');copy.type='button';copy.className='code-copy';copy.setAttribute('aria-label','复制代码');copy.textContent='复制';
+  box.append(copy);
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest?.('.code-copy');if(!button)return;
+  const code=button.parentElement.querySelector('code');
+  try{
+    await navigator.clipboard.writeText(code.textContent);
+    button.textContent='已复制';button.dataset.copied='';toast('已复制');
+    clearTimeout(button.copiedTimer);
+    button.copiedTimer=setTimeout(()=>{button.textContent='复制';delete button.dataset.copied;},1600);
+  }catch{toast('复制失败，请手动选中代码后复制');}
+});
