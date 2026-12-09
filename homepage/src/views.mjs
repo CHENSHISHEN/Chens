@@ -1,4 +1,4 @@
-import { esc } from './common.mjs';
+import { esc, readingMinutes } from './common.mjs';
 import { renderMarkdown } from './markdown.mjs';
 
 const selected = (a,b) => a === b ? ' selected' : '';
@@ -62,7 +62,6 @@ const COLORS=['purple','amber','green','blue'];
 const TOPIC_ICON={purple:'database',amber:'spark',green:'terminal',blue:'pen'};
 const topicColor=key=>COLORS[[...String(key)].reduce((n,c)=>n+c.codePointAt(0),0)%COLORS.length];
 const spaceDate=value=>new Date(value).toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Shanghai'}).replaceAll('/','.');
-const minutes=chars=>Math.max(1,Math.ceil((chars||0)/350));
 // 标题开头几个词做橙色渐变（参考 Devosfera 的 post-title）：优先在冒号/竖线/破折号等自然断点切开，
 // 英文按空格取前三词；没有合适断点时整段作为渐变段（退化为整个标题的橙→白过渡）。
 function splitTitle(title){
@@ -78,7 +77,7 @@ export function postCard(a,{labels=new Map(),featured=false}={}){
   const color=topicColor(a.topic);
   const state=a.published&&a.ready!==0?'':`<span class="example-label">${esc(stateLabel(a))}</span>`;
   const tags=(a.tags||[]).slice(0,2).map(t=>`<span>#${esc(t)}</span>`).join('');
-  return `<article class="space-post${featured?' featured-post':''} ${color}" data-topic="${esc(a.topic)}"><a class="post-main-link" href="/notes/${esc(a.id)}"><div class="post-eyebrow"><span class="content-category ${color}">${icon(TOPIC_ICON[color],13)}${esc(labels.get(a.topic)||a.topic)}</span>${state}${featured?icon('arrow',17):''}</div><h3>${esc(a.title)}</h3><p>${esc(a.summary??summary(a.body))||'打开笔记，继续探索。'}</p><div class="post-meta"><span>${spaceDate(a.updated)}</span><span>·</span><span>${icon('clock',12)}${minutes(a.chars??a.body?.length)} 分钟阅读</span><span class="post-inline-tags">${tags}</span></div></a></article>`;
+  return `<article class="space-post${featured?' featured-post':''} ${color}" data-topic="${esc(a.topic)}"><a class="post-main-link" href="/notes/${esc(a.id)}"><div class="post-eyebrow"><span class="content-category ${color}">${icon(TOPIC_ICON[color],13)}${esc(labels.get(a.topic)||a.topic)}</span>${state}${featured?icon('arrow',17):''}</div><h3>${esc(a.title)}</h3><p>${esc(a.summary??summary(a.body))||'打开笔记，继续探索。'}</p><div class="post-meta"><span>${spaceDate(a.updated)}</span><span>·</span><span>${icon('clock',12)}${a.minutes??readingMinutes(a.body)} 分钟阅读</span><span class="post-inline-tags">${tags}</span></div></a></article>`;
 }
 
 export function cards(articles,store,options={}){
@@ -141,7 +140,7 @@ export function note(ctx, article) {
   const [accentText,restText]=splitTitle(article.title);
   return layout(article.title, `<div class="page-topline"><a href="/${article.kind === 'blog' ? 'blog' : 'knowledge'}">${article.kind === 'blog' ? '博客' : '知识库'}</a><span class="mono">${esc(label)}</span></div>
 <article class="reading"><a class="back" href="/${article.kind === 'blog' ? 'blog' : 'knowledge'}">← 返回${article.kind === 'blog' ? '博客' : '知识库'}</a><header class="reading-header ${color}"><div class="post-eyebrow reading-eyebrow"><span class="content-category ${color}">${icon(TOPIC_ICON[color],13)}${esc(label)}</span>${article.published&&article.ready!==0?'':`<span class="example-label">${esc(stateLabel(article))}</span>`}</div>
-<h1 class="reading-title"><span class="reading-title-accent">${esc(accentText)}</span>${esc(restText)}</h1>${article.tags.length?`<div class="reading-tags">${article.tags.map(t => `<span class="reading-tag">${esc(t)}</span>`).join('')}</div>`:''}<div class="reading-meta"><span class="reading-chip">${icon('calendar',12)}<time>${spaceDate(article.updated)}</time></span><span class="reading-chip">${icon('clock',12)}<span>${minutes(article.body?.length)} 分钟阅读</span></span></div></header>
+<h1 class="reading-title"><span class="reading-title-accent">${esc(accentText)}</span>${esc(restText)}</h1>${article.tags.length?`<div class="reading-tags">${article.tags.map(t => `<span class="reading-tag">${esc(t)}</span>`).join('')}</div>`:''}<div class="reading-meta"><span class="reading-chip">${icon('calendar',12)}<time>${spaceDate(article.updated)}</time></span><span class="reading-chip">${icon('clock',12)}<span>${readingMinutes(article.body)} 分钟阅读</span></span></div></header>
 <div class="prose">${renderMarkdown(article,ctx.user,ctx.store)}</div>
 </article>`, {...ctx,active:article.kind === 'blog'?'blog':'knowledge'});
 }

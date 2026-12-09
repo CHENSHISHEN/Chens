@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createApp} from '../src/app.mjs';
+import {readingMinutes} from '../src/common.mjs';
 import {request} from './http.mjs';
 
 const TOPICS=[['practice','实践'],['start','开始'],['data','数据工程'],['ai','AI 与自动化'],['dev','开发工具'],['think','思考记录'],['misc','杂项']];
@@ -95,10 +96,24 @@ test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑�
   assert(bodyOf('.site-cursor-glow').includes('var(--accent)18%'),'光晕焦点色加深到 18%');
 });
 
-test('列表数据带正文长度，用于阅读时长；按分类统计篇数',async t=>{
+test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
+  assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
+  assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');
+  assert.equal(readingMinutes('字'.repeat(1400)),4,'纯正文按 350 字/分');
+  assert.equal(readingMinutes('|'+'字'.repeat(700)+'|'),1,'同样 700 字进表格行按 2 倍速只算 1 分钟');
+  assert.equal(readingMinutes('字'.repeat(700)),2,'对照组：700 字正文算 2 分钟');
+  const code='```js\n'+'a;\n'.repeat(39)+'\n```';
+  assert.equal(readingMinutes(code),2,'39 行代码按 20 行/分向上取整');
+  assert.equal(readingMinutes('```bash\n'+'echo hi\n'.repeat(39)+'\n```'),2,'命令行与代码块同按行数计');
+  const mixed=['```bash\n'+'echo hi\n'.repeat(20)+'```','','|列一|列二|','|---|---|','|'+'字'.repeat(350)+'|其他|','正文'+'字'.repeat(350)].join('\n');
+  assert.equal(readingMinutes(mixed),3,'代码 1 分 + 表格 0.5 分 + 正文 1 分，合计后统一向上取整');
+});
+
+test('列表数据带预算阅读时长且不携带正文；按分类统计篇数',async t=>{
   const {store}=await site(t,{articles:4});
   const page=store.articlePage(null,{pageSize:4});
-  assert(page.items.every(a=>Number.isInteger(a.chars)&&a.chars>0),'items 应含 chars');
+  assert(page.items.every(a=>!('body' in a)),'items 不应携带正文');
+  assert(page.items.every(a=>Number.isInteger(a.minutes)&&a.minutes>=1),'items 应含预算好的阅读时长');
   assert.deepEqual(store.kindCounts(null),{blog:2,knowledge:2});
 });
 
