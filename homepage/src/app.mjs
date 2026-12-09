@@ -133,12 +133,20 @@ export async function createApp(config) {
   });
   app.post('/api/admin/users',admin,async (req,res) => { await store.createUser(req.body.username,req.body.password,choice(req.body.role,['admin','member'])); res.json({ok:true}); });
   app.get('/',(req,res) => res.send(views.home(req.ctx)));
-  for (const [route,kind] of [['/knowledge',''],['/blog','blog']]) app.get(route,async(req,res) => {
-    const options={kind,query:req.query.q===undefined?'':text(req.query.q,200),topic:req.query.topic===undefined?'':text(req.query.topic,200),page:pageNumber(req.query.page)};
+  // 知识库栏只有管理员可见：其他访客（含带筛选、分页参数）得到「无权访问」页。
+  app.get('/knowledge',(req,res) => {
+    if (req.user?.role !== 'admin') return res.status(403).send(views.forbidden(req.ctx));
+    const options={kind:'',query:req.query.q===undefined?'':text(req.query.q,200),topic:req.query.topic===undefined?'':text(req.query.topic,200),page:pageNumber(req.query.page)};
+    res.send(views.listing(req.ctx,options));
+  });
+  app.get('/blog',async(req,res) => {
+    const options={kind:'blog',query:req.query.q===undefined?'':text(req.query.q,200),topic:req.query.topic===undefined?'':text(req.query.topic,200),page:pageNumber(req.query.page)};
     res.send(views.listing(req.ctx,options));
   });
   app.get('/notes/:id',async(req,res) => {
     let article = store.article(req.params.id);
+    // 知识库文章对非管理员输出无权访问页；不存在的文章仍按 404 处理。
+    if (article && article.kind === 'knowledge' && req.user?.role !== 'admin') return res.status(403).send(views.forbidden(req.ctx));
     if (!store.canRead(article,req.user)) fail('文章不存在或无权访问',404);
     if(!article.ready)fail('文章正在同步，请稍后再试',503);
     res.send(views.note(req.ctx,article));

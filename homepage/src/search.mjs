@@ -3,6 +3,8 @@ export function articleFilter(user,{query='',topic='',kind='',adminFilter=false,
   const clauses=['a.active=1'];const params=[];
   if(user?.role!=='admin'){
     clauses.push("a.ready=1 AND a.published=1 AND (a.access='public' OR (a.access='members' AND ?=1))");params.push(user?1:0);
+    // 知识库栏是私人数据底座，只有管理员可见；列表、搜索、首页与计数共用此条件。
+    clauses.push("a.kind<>'knowledge'");
   }else if(readyOnly)clauses.push('a.ready=1');
   if(topic){clauses.push('a.topic=?');params.push(topic);}
   if(kind){clauses.push('a.kind=?');params.push(kind);}

@@ -16,7 +16,7 @@ test('图片内嵌显示为 img；PDF 内嵌显示为附件链接而不是坏图
   const {store,send,sync,connect}=await harness(t,vault());
   const note=(await connect()).notes[0];
   assert.equal((await sync()).state,'succeeded');
-  store.db.prepare("UPDATE articles SET published=1,access='public' WHERE id=?").run(note.id);
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(note.id);
   const refs=store.article(note.id).refs;
   const pdf=Object.entries(refs).find(([k])=>k.endsWith('guide.pdf'))[1].id;
   const png=Object.entries(refs).find(([k])=>k.endsWith('ok.png'))[1].id;

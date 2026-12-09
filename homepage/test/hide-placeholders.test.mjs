@@ -31,7 +31,7 @@ const vault=()=>new Map([
 test('被禁发或不存在的附件引用完全隐藏，连同图注、空列表和因此变空的小节标题',async t=>{
   const {store,send,sync,connect}=await harness(t,vault());
   const note=(await connect()).notes[0];assert.equal((await sync()).state,'succeeded');
-  store.db.prepare("UPDATE articles SET published=1,access='public' WHERE id=?").run(note.id);
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(note.id);
   const html=await(await send('/notes/'+note.id)).text();
   const body=html.slice(html.indexOf('<article'),html.indexOf('</article>'));
   for(const gone of ['被隐藏的截图','另一张被隐藏','图集','空小节','参考附件','简历','规格文档','数据表格','<ul></ul>','<li></li>'])
@@ -50,7 +50,7 @@ test('清理空小节不能误删相邻的正常小节：前后有正文的小�
   const files=vault();files.set('Mybase/wiki/主题/文章.md',note);
   const {store,send,sync,connect}=await harness(t,files);
   const id=(await connect()).notes[0].id;assert.equal((await sync()).state,'succeeded');
-  store.db.prepare("UPDATE articles SET published=1,access='public' WHERE id=?").run(id);
+  store.db.prepare("UPDATE articles SET published=1,access='public',kind='blog' WHERE id=?").run(id);
   const html=await(await send('/notes/'+id)).text();
   const body=html.slice(html.indexOf('<article'),html.indexOf('</article>'));
   for(const kept of ['前面的小节','正文甲','前面的子小节','子正文甲','后面的小节','正文乙','后面的子小节','子正文乙'])assert(body.includes(kept),`被误删：${kept}`);

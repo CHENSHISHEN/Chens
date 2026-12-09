@@ -16,7 +16,7 @@ async function site(t,{articles=8}={}){
   const insert=store.db.prepare("INSERT INTO articles(id,title,topic,body,tags,refs,active,published,access,kind,position,updated,provider,ready,summary) VALUES (?,?,?,?,?,'{}',1,1,'public',?,?,?,'snapshot',1,?)");
   for(let i=0;i<articles;i++){
     const topic=TOPICS[i%TOPICS.length][0];
-    insert.run('n'+i,`文章标题${i}`,topic,'正文内容。'.repeat(120*(i+1)),JSON.stringify(['标签甲','标签乙','标签丙']),i%2?'blog':'knowledge',i,`2026-11-${String(10+i).padStart(2,'0')}T08:00:00Z`,`这是第${i}篇文章的摘要`);
+    insert.run('n'+i,`文章标题${i}`,topic,'正文内容。'.repeat(120*(i+1)),JSON.stringify(['标签甲','标签乙','标签丙']),'blog',i,`2026-11-${String(10+i).padStart(2,'0')}T08:00:00Z`,`这是第${i}篇文章的摘要`);
   }
   const send=(url,{cookie}={})=>request(app,url,{headers:cookie?{Cookie:cookie}:{}});
   return {app,store,send};
@@ -38,7 +38,7 @@ test('侧栏最多显示 6 个主题，按文章数从多到少',async t=>{
   const html=await(await send('/')).text();
   const side=html.slice(html.indexOf('class="space-sidebar"'),html.indexOf('</aside>'));
   assert.equal(side.split('class="topic-dot').length-1,6);
-  assert(side.includes('/knowledge?topic='));
+  assert(side.includes('/blog?topic='),'游客侧栏主题链接指向博客栏（知识库仅管理员可见）');
 });
 
 test('主题由 Cookie 决定，缺省与非法值回退为深色',async t=>{
@@ -175,7 +175,8 @@ test('列表数据带预算阅读时长且不携带正文；按分类统计篇�
   const page=store.articlePage(null,{pageSize:4});
   assert(page.items.every(a=>!('body' in a)),'items 不应携带正文');
   assert(page.items.every(a=>Number.isInteger(a.minutes)&&a.minutes>=1),'items 应含预算好的阅读时长');
-  assert.deepEqual(store.kindCounts(null),{blog:2,knowledge:2});
+  assert.deepEqual(store.kindCounts(null),{blog:4,knowledge:0},'游客计数不含知识库栏');
+  assert.deepEqual(store.kindCounts({role:'admin'}),{blog:4,knowledge:0});
 });
 
 test('后台页面使用同一套新外壳并保留退出按钮',async t=>{
