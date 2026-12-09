@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { hash, safeFile, fail, text } from './common.mjs';
+import { hash, safeFile, fail, text, readingMinutes } from './common.mjs';
 import {migrate} from './migrations.mjs';
 import {summary,imageSize} from './content.mjs';
 import {articleFilter} from './search.mjs';
@@ -84,7 +84,7 @@ export class Store {
     const {where,params}=articleFilter(user,options);
     const total=this.db.prepare(`SELECT count(*) AS n FROM articles a WHERE ${where}`).get(...params).n;
     const pages=Math.max(1,Math.ceil(total/pageSize));page=Math.min(pages,Math.max(1,Number.isSafeInteger(page)?page:1));
-    const items=this.db.prepare(`SELECT a.id,a.title,a.topic,a.tags,a.summary,a.kind,a.updated,a.published,a.access,a.provider,a.ready,a.position,a.source_path,length(a.body) AS chars FROM articles a WHERE ${where} ORDER BY position,updated DESC,id LIMIT ? OFFSET ?`).all(...params,pageSize,(page-1)*pageSize).map(a=>({...a,tags:JSON.parse(a.tags)}));
+    const items=this.db.prepare(`SELECT a.id,a.title,a.topic,a.tags,a.summary,a.kind,a.updated,a.published,a.access,a.provider,a.ready,a.position,a.source_path,a.body FROM articles a WHERE ${where} ORDER BY position,updated DESC,id LIMIT ? OFFSET ?`).all(...params,pageSize,(page-1)*pageSize).map(a=>{const {body,...rest}={...a,tags:JSON.parse(a.tags)};return {...rest,minutes:readingMinutes(body)};});
     return {items,total,page,pages,pageSize};
   }
   // 各栏目当前读者可读的篇数，供侧栏显示。

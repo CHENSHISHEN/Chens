@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createApp} from '../src/app.mjs';
+import {readingMinutes} from '../src/common.mjs';
 import {request} from './http.mjs';
 
 const TOPICS=[['practice','实践'],['start','开始'],['data','数据工程'],['ai','AI 与自动化'],['dev','开发工具'],['think','思考记录'],['misc','杂项']];
@@ -59,10 +60,60 @@ test('所有页面满足 CSP：没有内联样式、内联脚本和事件属性'
   }
 });
 
-test('列表数据带正文长度，用于阅读时长；按分类统计篇数',async t=>{
+test('文章页代码块带语法高亮且输出保持净化，标题卡片结构完整',async t=>{
+  const {store,send}=await site(t,{articles:2});
+  const body=['```js\nconst greeting = "hello"; // 注释\nif (greeting) { console.log(greeting); }\n```','','行内 `const code` 与 <script>alert(1)</script><img src=x onerror=alert(1)> 演示。'].join('\n');
+  store.db.prepare("UPDATE articles SET body=? WHERE id='n0'").run(body);
+  const html=await(await send('/notes/n0')).text();
+  assert(html.includes('<span class="hljs-keyword">const</span>'),'代码块关键字高亮');
+  assert(html.includes('hljs-string'),'字符串高亮');
+  assert(html.includes('language-js'),'fence 语言类名保留');
+  assert(html.includes('<code>const code</code>'),'行内代码标记');
+  assert(!html.includes('<script>'),'脚本标签被净化');
+  assert(!/<[a-z][^>]*\sonerror/i.test(html),'事件属性被净化');
+  assert(!/\sstyle=/i.test(html),'高亮不引入内联样式');
+  assert(html.includes('class="reading-header'),'标题卡片');
+  assert(html.includes('reading-title-accent'),'标题渐变段');
+  assert(html.includes('<span class="reading-title-accent">文章标题0</span>'),'无断点标题整段渐变');
+  assert(html.includes('class="reading-tag"'),'标签胶囊');
+  assert(html.includes('class="reading-chip"'),'日期与阅读时长信息块');
+  assert(html.includes('分钟阅读'),'阅读时长文案');
+  store.db.prepare("UPDATE articles SET title='公网 VPS 初始化：从装系统到安全基线' WHERE id='n0'").run();
+  const colon=await(await send('/notes/n0')).text();
+  assert(colon.includes('<span class="reading-title-accent">公网 VPS 初始化</span>：从装系统到安全基线</h1>'),'冒号前段作渐变');
+});
+
+test('悬停高亮：侧栏与模块磁贴悬停用橙黄字、不再铺灰黑底色块，光晕焦点色加深',async t=>{
+  const {send}=await site(t,{articles:1});
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
+  const hover=bodyOf('.sidebar-links a:hover');
+  assert(hover&&!hover.includes('var(--subtle)'),'侧栏悬停不再铺灰黑底色块');
+  assert(hover.includes('color:var(--accent)'),'侧栏悬停文字用选中态的橙黄主题色');
+  const tileHover=bodyOf('.module-tile:hover');
+  assert(tileHover&&!tileHover.includes('var(--subtle)'),'模块磁贴悬停不再铺灰黑底色块');
+  assert(bodyOf('.module-tile:hoverstrong').includes('color:var(--accent)'),'磁贴标题悬停变橙黄');
+  assert(bodyOf('.site-cursor-glow').includes('var(--accent)18%'),'光晕焦点色加深到 18%');
+});
+
+test('阅读时长按内容成分估算：正文、表格、代码命令行不同速',()=>{
+  assert.equal(readingMinutes(''),1,'空正文最小 1 分钟');
+  assert.equal(readingMinutes('字'.repeat(350)),1,'350 字正文 1 分钟');
+  assert.equal(readingMinutes('字'.repeat(1400)),4,'纯正文按 350 字/分');
+  assert.equal(readingMinutes('|'+'字'.repeat(700)+'|'),1,'同样 700 字进表格行按 2 倍速只算 1 分钟');
+  assert.equal(readingMinutes('字'.repeat(700)),2,'对照组：700 字正文算 2 分钟');
+  const code='```js\n'+'a;\n'.repeat(39)+'\n```';
+  assert.equal(readingMinutes(code),2,'39 行代码按 20 行/分向上取整');
+  assert.equal(readingMinutes('```bash\n'+'echo hi\n'.repeat(39)+'\n```'),2,'命令行与代码块同按行数计');
+  const mixed=['```bash\n'+'echo hi\n'.repeat(20)+'```','','|列一|列二|','|---|---|','|'+'字'.repeat(350)+'|其他|','正文'+'字'.repeat(350)].join('\n');
+  assert.equal(readingMinutes(mixed),3,'代码 1 分 + 表格 0.5 分 + 正文 1 分，合计后统一向上取整');
+});
+
+test('列表数据带预算阅读时长且不携带正文；按分类统计篇数',async t=>{
   const {store}=await site(t,{articles:4});
   const page=store.articlePage(null,{pageSize:4});
-  assert(page.items.every(a=>Number.isInteger(a.chars)&&a.chars>0),'items 应含 chars');
+  assert(page.items.every(a=>!('body' in a)),'items 不应携带正文');
+  assert(page.items.every(a=>Number.isInteger(a.minutes)&&a.minutes>=1),'items 应含预算好的阅读时长');
   assert.deepEqual(store.kindCounts(null),{blog:2,knowledge:2});
 });
 

@@ -41,6 +41,18 @@ export function frontmatter(markdown) {
     return { meta:{}, body, warning:'元数据格式需检查；暂用文件名作为标题，忽略其他元数据' };
   }
 }
+// 阅读时长估算：正文 350 字/分（中文阅读速率研究的快速区间，与原口径一致），表格 2 倍速扫读，代码/命令行 20 行/分（约 3 秒/行扫读）。
+const HAN=/[㐀-䶿一-鿿豈-﫿]/g,WORD=/\p{Script=Latin}+|\d+(?:\.\d+)?/gu,FENCE_MARK=/^[ \t]{0,3}(`{3,}|~{3,})/;
+const units=s=>(s.match(HAN)||[]).length+(s.match(WORD)||[]).length;
+export function readingMinutes(body) {
+  let prose=0,table=0,lines=0,inCode=false;
+  for(const line of String(body||'').split('\n')){
+    if(FENCE_MARK.test(line)){inCode=!inCode;continue;}
+    if(inCode){if(line.trim())lines++;continue;}
+    if(/^\s*\|/.test(line))table+=units(line);else prose+=units(line);
+  }
+  return Math.max(1,Math.ceil(prose/350+table/700+lines/20));
+}
 export function localConfig(filename) {
   const absolute = path.resolve(filename);
   const config = JSON.parse(fs.readFileSync(absolute, 'utf8'));

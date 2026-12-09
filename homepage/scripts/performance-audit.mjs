@@ -68,8 +68,9 @@ async function measure(target, options) {
     status: response.status, preparedStatements: preparations,
     upstreamCalls: upstreamCalls - previousCalls, htmlBytes: Buffer.byteLength(html),
     htmlElements: (html.match(/<[a-zA-Z][a-zA-Z0-9-]*(?=[\s/>])/g) || []).length,
-    cards: (html.match(/class="note-card"/g) || []).length,
-    articleForms: (html.match(/class="article-row"/g) || []).length,
+    // 列表卡片自模块改版起使用 space-post 标记；admin 在 GitHub 驱动模式下渲染权限树外壳（目录懒展开），不再输出 article-row 表单。
+    cards: (html.match(/class="space-post/g) || []).length,
+    adminTree: (html.match(/data-permission-tree/g) || []).length,
     cacheControl: response.headers.get('cache-control'),
   };
 }
@@ -86,7 +87,7 @@ try {
     const session = store.createSession(admin.id);
     const listingMedian=samples[Math.floor(samples.length/2)];
     const adminResult=await measure('/admin', { headers: { cookie: `workbench_session=${session.token}` } });
-    assert.equal(listingMedian.status,200);assert.equal(listingMedian.cards,24);assert.equal(adminResult.articleForms,50);assert.equal(listingMedian.upstreamCalls,0);assert(listingMedian.preparedStatements<=25);
+    assert.equal(listingMedian.status,200);assert.equal(listingMedian.cards,24);assert.equal(adminResult.status,200);assert.equal(adminResult.adminTree,1);assert.equal(listingMedian.upstreamCalls,0);assert(listingMedian.preparedStatements<=25);
     results.scaling.push({ count, listingMedian, listingP95Ms:samples[Math.ceil(samples.length*.95)-1].ms, admin:adminResult });
   }
   latency = 10;
