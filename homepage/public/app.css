@@ -1835,26 +1835,42 @@ html[data-theme=light] .site-grain{opacity:.05;mix-blend-mode:multiply}
 .login-guest{display:block;margin:14px auto 2px;background:none;border:0;padding:4px;font-size:12px;color:var(--muted)}
 .login-guest:hover{color:var(--accent)}
 @media(max-width:420px){.login-modal{padding:14px}.login-box{padding:22px 18px 16px}}
-/* ===== 文章大纲：宽屏是文章左侧的粘性导航，窄屏是文章顶部可折叠的「大纲」块 ===== */
+/* ===== 文章大纲：细线目录。宽屏是文章左上角的一列窄目录（192px，无框无底色，一条细竖线加琥珀色当前位置标记）；
+   窄屏收成文章顶部可折叠的「大纲」块，点开是同款细线列表 ===== */
 html{scroll-behavior:smooth}
 .prose h2[id],.prose h3[id]{scroll-margin-top:96px} /* 固定页头不盖住跳转目标 */
-.reading-toc summary{display:flex;align-items:center;gap:8px;padding:11px 14px;cursor:pointer;list-style:none;font-size:11px;letter-spacing:.06em;color:var(--muted)}
+.reading-toc{max-width:800px;margin:14px auto 0}
+.reading-toc summary{display:flex;align-items:center;gap:7px;padding:11px 14px;cursor:pointer;list-style:none;font-size:12px;letter-spacing:.08em;color:var(--muted);border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--panel) 70%,transparent)}
 .reading-toc summary::-webkit-details-marker{display:none}
 .reading-toc summary::after{content:'▸';margin-left:auto;font-size:10px;color:var(--muted);transition:transform .2s}
 .reading-toc[open] summary::after{transform:rotate(90deg)}
+.reading-toc[open] summary{border-radius:9px 9px 0 0}
 .reading-toc summary .mono{font-size:8px;letter-spacing:1.1px;opacity:.7}
-.toc-count{font:10px "Cascadia Code","SFMono-Regular",Consolas,monospace;color:var(--accent)}
-.reading-toc .toc-list{list-style:none;margin:0;padding:2px 8px 10px}
-.toc-list a{display:block;padding:7px 10px;border:1px solid transparent;border-radius:7px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.toc-list a:hover{color:var(--accent)}
-.toc-list li.toc-l3 a{padding-left:26px}
-.toc-list a.toc-current{color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);border-color:color-mix(in srgb,var(--accent) 18%,transparent)}
-.reading-layout .reading-toc{border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 75%,transparent);overflow:hidden}
+.toc-count{margin-left:auto;font:9px "Cascadia Code","SFMono-Regular",Consolas,monospace;line-height:1;color:var(--accent)}
+.reading-toc .toc-list{position:relative;list-style:none;margin:0;padding:10px 0 12px;border:1px solid var(--line);border-top:0;border-radius:0 0 9px 9px;background:color-mix(in srgb,var(--panel) 70%,transparent);overflow:visible}
+.toc-list::before{content:'';position:absolute;left:14px;top:9px;bottom:9px;width:1px;background:color-mix(in srgb,var(--muted) 46%,transparent)}
+.toc-list a{position:relative;display:block;padding:6px 12px 6px 30px;font-size:12px;line-height:1.5;letter-spacing:.02em;color:var(--muted);overflow-wrap:anywhere}
+.toc-list :where(li.toc-l2) a{color:color-mix(in srgb,var(--muted) 65%,var(--text))} /* :where 让「当前小节」和悬停的琥珀色优先于二级标题的提亮色 */
+.toc-list li.toc-l3 a{padding-left:44px}
+.toc-list a::before{content:'';position:absolute;left:13px;top:4px;bottom:4px;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 10px color-mix(in srgb,var(--accent) 50%,transparent);opacity:0;transition:opacity .2s}
+.toc-list a:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:0 6px 6px 0}
+.toc-list a.toc-current{color:var(--accent);font-weight:500}
+.toc-list a.toc-current::before{opacity:1}
 @media(min-width:1360px){
-  /* 主栏放得下大纲时：大纲列固定在左、文章列靠右，阅读时大纲粘性停留，标题多时列表内部滚动 */
-  .reading-layout{display:grid;grid-template-columns:minmax(160px,220px) minmax(0,800px);column-gap:26px;justify-content:space-between;align-items:start}
-  .reading-layout .reading-toc{position:sticky;top:94px;align-self:start;margin:32px 0 0;border:0;background:none;overflow:visible}
-  .reading-layout .toc-list{max-height:calc(100vh - 178px);overflow:auto;padding:2px 2px 10px}
+  /* 主栏放得下「192 目录 + 48 间距 + 800 正文」时：目录列固定 192、正文列贴着右缘（正文 800px 不再收窄），
+     阅读时目录粘性停留，标题多时列表内部滚动；表头压成一行小字，不再是一块面板 */
+  .reading-layout{display:grid;grid-template-columns:192px minmax(0,800px);column-gap:48px;justify-content:end;align-items:start}
+  .reading-layout .reading-toc{position:sticky;top:94px;align-self:start;margin:36px 0 0}
+  .reading-layout .reading{margin:32px 0 0} /* 去掉基础样式的左右 auto 边距：grid 项有 auto 边距会放弃拉伸，短文会缩成 max-content 悬在轨道中间 */
+  .reading-layout .reading-toc summary{height:18px;margin:0 0 10px;padding:0 8px 0 20px;font-size:11px;cursor:default;pointer-events:none;border:0;border-radius:0;background:none}
+  .reading-layout .reading-toc[open] summary{border-radius:0}
+  .reading-layout .reading-toc summary::after{content:none}
+  .reading-layout .toc-list{max-height:calc(100vh - 176px);padding:0 0 6px;border:0;border-radius:0;background:none;overflow:auto;scrollbar-width:none}
+  .reading-layout .toc-list::-webkit-scrollbar{display:none}
+  .reading-layout .toc-list::before{left:4px}
+  .reading-layout .toc-list a{padding:5px 8px 5px 20px}
+  .reading-layout .toc-list li.toc-l3 a{padding-left:34px}
+  .reading-layout .toc-list a::before{left:3px}
 }
 /* ===== 无权访问页（知识库守门小花园）：专门设计的柔光面板 + 纯 SVG/CSS 动画，配色走主题变量，深浅主题都成立 ===== */
 .forbidden-page{position:relative;overflow:hidden;box-sizing:border-box;max-width:min(760px,100%);margin:42px auto 12px;padding:44px 40px 40px;text-align:center;border:1px solid color-mix(in srgb,var(--accent) 24%,var(--line));border-radius:24px;background:color-mix(in srgb,var(--panel) 62%,transparent)}

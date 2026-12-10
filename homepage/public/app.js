@@ -244,9 +244,9 @@ if(loginModal){
 // ===== 文章大纲：滚动时高亮当前小节（锚点 id 由服务端渲染，与正文标题一致） =====
 const readingToc=document.querySelector('[data-reading-toc]');
 if(readingToc){
-  // 窄屏默认收起顶部折叠块，宽屏常开（粘性侧栏）
+  // 窄屏默认收起顶部折叠块，宽屏常开（粘性侧栏）；宽屏的表头只是一行小字，点击与键盘都不当开关用
   const tocMedia=matchMedia('(min-width:1360px)');
-  const syncTocOpen=()=>{readingToc.open=tocMedia.matches;};
+  const syncTocOpen=()=>{readingToc.open=tocMedia.matches;readingToc.querySelector('summary').tabIndex=tocMedia.matches?-1:0;};
   syncTocOpen();
   tocMedia.addEventListener?.('change',syncTocOpen);
   const tocLinks=new Map();
@@ -254,6 +254,13 @@ if(readingToc){
     const raw=link.getAttribute('href').slice(1);
     let id=raw;try{id=decodeURIComponent(raw);}catch{}
     tocLinks.set(id,link);
+    // 手机上点某一节：先收起再跳，落点按收起后的布局计算，正文不会被展开的目录顶下去
+    link.addEventListener('click',()=>{
+      if(tocMedia.matches)return;
+      const target=id?document.getElementById(id):null;
+      readingToc.open=false;
+      if(target)target.scrollIntoView();
+    });
   }
   // 只认文章自己的标题：文内嵌入（.embed）里的标题不参与高亮
   const headings=[...document.querySelectorAll('.prose > h2[id], .prose > h3[id]')].filter(heading=>tocLinks.has(heading.id));

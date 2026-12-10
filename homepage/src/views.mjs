@@ -142,7 +142,7 @@ export function note(ctx, article) {
   const [accentText,restText]=splitTitle(article.title);
   const html=renderMarkdown(article,ctx.user,ctx.store);
   const outline=outlineOf(article,html);
-  // 大纲：宽屏为左侧粘性导航，窄屏为文章顶部可折叠块（样式见 app.css，高亮见 app.js）。
+  // 大纲：宽屏为文章左上角的细线目录（192px 窄列），窄屏为文章顶部可折叠块（样式见 app.css，高亮与收起见 app.js）。
   const tocNav=outline.length?`<details class="reading-toc" data-reading-toc open><summary>大纲<span class="mono">OUTLINE</span><span class="toc-count">${outline.length}</span></summary><ol class="toc-list">${outline.map(t=>`<li class="toc-l${t.level}"><a href="#${encodeURIComponent(t.id)}" title="${esc(t.text)}">${esc(t.text)}</a></li>`).join('')}</ol></details>`:'';
   const articleHtml=`<article class="reading"><a class="back" href="/${article.kind === 'blog' ? 'blog' : 'knowledge'}">← 返回${article.kind === 'blog' ? '博客' : '知识库'}</a><header class="reading-header ${color}"><div class="post-eyebrow reading-eyebrow"><span class="content-category ${color}">${icon(TOPIC_ICON[color],13)}${esc(label)}</span>${article.published&&article.ready!==0?'':`<span class="example-label">${esc(stateLabel(article))}</span>`}</div>
 <h1 class="reading-title"><span class="reading-title-accent">${esc(accentText)}</span>${esc(restText)}</h1>${article.tags.length?`<div class="reading-tags">${article.tags.map(t => `<span class="reading-tag">${esc(t)}</span>`).join('')}</div>`:''}<div class="reading-meta"><span class="reading-chip">${icon('calendar',12)}<time>${spaceDate(article.updated)}</time></span><span class="reading-chip">${icon('clock',12)}<span>${readingMinutes(article.body)} 分钟阅读</span></span></div></header>
