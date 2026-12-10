@@ -135,6 +135,26 @@ test('站点图标：head 声明同源 SVG 与 PNG 图标，静态文件可访�
   assert((await png.arrayBuffer()).byteLength>200,'PNG 兜底非空');
 });
 
+test('页头标志：方框内的 c_ 用内联 SVG（favicon 同源路径）绘制，不依赖字体字形，装饰内容对读屏隐藏',async t=>{
+  const {send}=await site(t,{articles:1});
+  const html=await(await send('/')).text();
+  const start=html.indexOf('<span class="brand-mark">');
+  assert(start>0,'页头输出品牌标志');
+  const mark=html.slice(start,html.indexOf('</span>',start));
+  assert(mark.includes('<svg viewBox="0 0 32 32"'),'标志主体是内联 SVG');
+  assert(mark.includes('M16.1 11.14 A6 6 0 1 0 16.1 18.86')&&mark.includes('M19.6 23.5 H26.3'),'两条路径与站点图标 favicon.svg 同源');
+  assert(mark.includes('stroke="currentColor"'),'笔画跟随主题色');
+  assert(mark.includes('aria-hidden="true"'),'SVG 装饰内容对读屏隐藏');
+  assert(!mark.replace(/<[^>]*>/g,'').trim(),'方框内不再用文字字形排版');
+  const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
+  const markRule=bodyOf('.brand-mark');
+  assert(markRule.includes('width:33px;height:33px;display:grid;place-items:center'),'桌面方框保持 33×33，内容居中');
+  assert(!markRule.includes('grid-template-columns')&&!markRule.includes('font-size'),'不再用固定列宽和字体排字形');
+  assert.equal(bodyOf('.brand-mark svg'),'width:26px;height:26px;','桌面 SVG 26px');
+  assert(css.includes('.brand-mark{width:29px;height:29px;}.brand-marksvg{width:23px;height:23px;}'),'手机方框缩到 29px 时 SVG 同步缩到 23px');
+});
+
 test('登录浮窗：游客页面带隐藏浮窗与按钮入口，登录成功刷新当前页；登录页保留原行为',async t=>{
   const {app,send}=await site(t,{articles:1});
   const html=await(await send('/')).text();

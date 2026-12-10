@@ -332,17 +332,15 @@ kbd {
   width: 33px;
   height: 33px;
   display: grid;
-  align-content: center;
-  grid-template-columns: 14px 10px;
-  padding-left: 6px;
+  place-items: center;
   border: 1px solid #b38e5a77;
   border-radius: 8px;
   color: var(--accent);
-  font-size: 22px;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
-.brand-mark span {
-  font-size: 17px;
+.brand-mark svg {
+  width: 26px;
+  height: 26px;
 }
 .brand-slash {
   color: var(--muted);
@@ -1467,7 +1465,10 @@ kbd {
 .brand-mark {
     width: 29px;
     height: 29px;
-    font-size: 20px;
+  }
+.brand-mark svg {
+    width: 23px;
+    height: 23px;
   }
 .desktop-nav {
     display: none;

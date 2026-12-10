@@ -47,7 +47,21 @@ try {
   await attach(context);
   const page=await context.newPage();
   const overflow=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'页面横向溢出：'+page.url());
-  await page.goto(url);await page.locator('.space-post').first().waitFor();assert.equal(await page.locator('.space-post').count(),3);await overflow();
+  // 页头标志：c_ 由内联 SVG 绘制，每条笔画都要完整落在方框内（距边框内沿 ≥ 2px），桌面与手机视口各量一次。
+  const brandInkWithinBox=async label=>{
+    const ink=await page.evaluate(() => {
+      const mark=document.querySelector('.space-brand .brand-mark');
+      const box=mark.getBoundingClientRect();
+      const border=parseFloat(getComputedStyle(mark).borderLeftWidth)||0;
+      return {box:{left:box.left,top:box.top,right:box.right,bottom:box.bottom},border,paths:[...mark.querySelectorAll('svg path')].map(path => {
+        const b=path.getBBox();const m=path.getScreenCTM();const half=Number(path.getAttribute('stroke-width'))/2;
+        return {left:m.e+b.x*m.a-half*m.a,right:m.e+(b.x+b.width)*m.a+half*m.a,top:m.f+b.y*m.d-half*m.d,bottom:m.f+(b.y+b.height)*m.d+half*m.d};
+      })};
+    });
+    assert(ink.paths.length===2,'页头标志由两条笔画路径绘制（'+label+'）');
+    for(const path of ink.paths)assert(path.left>=ink.box.left+ink.border+2&&path.right<=ink.box.right-ink.border-2&&path.top>=ink.box.top+ink.border+2&&path.bottom<=ink.box.bottom-ink.border-2,label+'视口下标志笔画完整落在方框内（距边框内沿 ≥ 2px）：'+JSON.stringify(path));
+  };
+  await page.goto(url);await page.locator('.space-post').first().waitFor();assert.equal(await page.locator('.space-post').count(),3);await overflow();await brandInkWithinBox('桌面');
   fs.mkdirSync('.local',{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'.local/qa-desktop.png',fullPage:true});
   // 文章代码块复制按钮：前端注入、复制原文、键盘可用、失败有提示；390 宽不溢出、按钮不压代码也不跟着滚走。
   await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();await overflow();
@@ -76,7 +90,7 @@ try {
   await copyButton.click();await page.getByRole('status').filter({hasText:'复制失败'}).waitFor();
   assert.equal(await copyButton.textContent(),'复制','复制失败时不显示已复制，改为可见提示');
   await page.setViewportSize({width:390,height:844});
-  await page.goto(url+'/notes/'+copyNote);await overflow();
+  await page.goto(url+'/notes/'+copyNote);await overflow();await brandInkWithinBox('390 手机');
   assert(await page.evaluate(() => {
     const pre=[...document.querySelectorAll('.prose pre')].find(n => n.textContent.includes('modprobe'));
     const rect=pre.parentElement.querySelector('.code-copy').getBoundingClientRect();
