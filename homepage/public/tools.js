@@ -32,6 +32,7 @@
   // 刷新或从别处用 #tool=… 进来时标识对不上，返回按钮就走「补一条墙记录」的老路。
   const session = Math.random().toString(36).slice(2);
   let pendingTile = null; // history.back() 回墙后要聚焦的瓦片（popstate 是异步的，先记下）
+  let backBusy = false; // history.back() 已发出、还没回到墙：这期间忽略返回按钮的点击，否则会多退一步
 
   // 地址方案：/tools 本体是图标墙；#cat=模型 分类筛选；#tool=xxx 打开工具（保持 no-JS 也能看到全部面板）。
   // hash 从不发给服务端，所以任何深链接拿到的 HTML 都完整包含墙和四个面板；刷新、前进、后退都由 hashchange/popstate 恢复。
@@ -52,6 +53,7 @@
     return query ? '#' + query : '';
   }
   function apply(state, focus) {
+    backBusy = false; // 已经回到图标墙或重新进入工具，返回按钮恢复可点
     const cat = state.cat || 'all';
     for (const chip of chips) chip.setAttribute('aria-pressed', String(chip.dataset.catChip === cat));
     for (const group of groups) group.hidden = cat !== 'all' && group.dataset.catGroup !== cat;
@@ -91,13 +93,17 @@
     navigate({ tool: tile.dataset.toolTile, cat: current.cat }, 'title');
   });
   backBtn.addEventListener('click', () => {
+    if (backBusy) return;
     if (history.state?.toolsFrom === session) {
       // 这条工具记录是本页从墙里点开的：直接退回墙上那条记录（不新增历史），浏览器后退就能离开工具箱页。
       pendingTile = tiles.find(tile => tile.dataset.toolTile === history.state.tile) || null;
+      backBusy = true;
       history.back();
     } else {
-      // 深链接或刷新后的工具页没有可退回的墙，补一条墙记录（浏览器后退仍回到工具）。
+      // 深链接或刷新后的工具页没有可退回的墙，补一条墙记录（浏览器后退仍回到工具）；焦点放到这个工具的图标上。
+      const tool = current.tool;
       navigate({ tool: '', cat: current.cat });
+      tiles.find(tile => tile.dataset.toolTile === tool)?.focus();
     }
   });
   current = parseHash();
@@ -165,7 +171,7 @@
       cells.forEach((cell, index) => {
         const td = document.createElement('td');
         td.textContent = cell;
-        td.className = index === 1 ? (cell.startsWith('✓') ? 'hit' : 'miss') : index >= 3 ? 'mono' : '';
+        td.className = index === 1 ? (cell.startsWith('✓') ? 'hit' : 'miss') : index >= 2 ? 'mono' : '';
         tr.append(td);
       });
       return tr;
@@ -243,7 +249,6 @@
     dictBody.replaceChildren(...fields.map((field, index) => {
       const cells = [String(index + 1), field.fieldNameEn, field.dataType, field.precision || '—', field.scale || '—', field.isPk === 'TRUE' ? '✓' : '', field.isSk === 'TRUE' ? '✓' : '', field.fieldNameCn, field.extraDesc];
       const tr = document.createElement('tr');
-      tr.className = field.isPk === 'TRUE' ? 'is-pk' : '';
       cells.forEach((cell, cellIndex) => {
         const td = document.createElement('td');
         td.textContent = cell;

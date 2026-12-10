@@ -1984,8 +1984,7 @@ html[data-theme=light] .tools-root .form-message[data-error]{color:#b3261e}
 .table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--bg) 55%,transparent)}
 .result-table{width:100%;min-width:max-content;border-collapse:collapse;font-size:11.5px}
 .result-table th{text-align:left;padding:7px 8px;font-size:10px;font-weight:500;color:var(--muted);white-space:nowrap;border-bottom:1px solid var(--line)}
-.result-table td{padding:8px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent);vertical-align:top;color:color-mix(in srgb,var(--muted) 70%,var(--text))}
-.result-table .is-pk td{color:var(--text)}
+.result-table td{padding:8px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent);vertical-align:top}
 .result-table tbody tr:last-child td{border-bottom:none}
 .result-table td.mono{font-family:monospace;font-size:11px;white-space:nowrap}
 .result-table td.hit{color:var(--green)}

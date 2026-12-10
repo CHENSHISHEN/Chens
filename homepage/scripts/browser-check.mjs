@@ -218,12 +218,21 @@ try {
   await page.locator('[data-text-tool]').fill('你好 world');assert.equal(await page.locator('[data-char-count]').textContent(),'8');
   // 返回图标墙（从墙里点开的工具）：history.back() 退回墙上那条记录——不新增历史、焦点回到来源瓦片，
   // 之后浏览器后退直接离开工具箱页，而不是回到工具。
+  // 最坏情况先测：同一个事件循环里连点两下返回，popstate 还没到——第二次点击必须被忽略，只退一步。
   const depthAtTool=await page.evaluate(()=>history.length);
+  await page.evaluate(()=>{const b=document.querySelector('[data-tools-back]');b.click();b.click();});
+  await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
+  assert.equal(new URL(page.url()).pathname.endsWith('/tools'),true,'连点两下返回仍停在工具箱页');
+  assert.equal(new URL(page.url()).hash,'','连点两下返回后 hash 清空');
+  assert.equal(await page.evaluate(()=>history.length),depthAtTool,'连点两下只退一步：history.length 不变');
+  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-tool-tile="text"]')),true,'连点返回后焦点仍回到来源瓦片');
+  // 再从墙点开，单击返回走同样的断言（正常路径）。
+  await page.click('[data-tool-tile="text"]');
+  assert.equal(new URL(page.url()).hash,'#tool=text','再次从墙打开工具');
   await page.click('[data-tools-back]');
   await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
   assert.equal(new URL(page.url()).hash,'','返回后 hash 清空');
   assert.equal(await page.evaluate(()=>history.length),depthAtTool,'返回不新增历史记录');
-  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-tool-tile="text"]')),true,'返回后焦点回到来源瓦片');
   await page.goBack();
   assert(!new URL(page.url()).hash.includes('tool='),'返回后浏览器后退离开工具箱页');
   // 直接用网址打开的工具（深链接、刷新后）没有可退回的墙：返回按钮补一条墙记录，浏览器后退仍回到工具。
@@ -232,6 +241,7 @@ try {
   await page.click('[data-tools-back]');
   await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
   assert.equal(new URL(page.url()).hash,'','深链接返回仍停在工具箱页');
+  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-tool-tile="text"]')),true,'深链接返回后焦点回到工具瓦片');
   await page.goBack();
   assert.equal(new URL(page.url()).hash,'#tool=text','深链接返回后浏览器后退回到工具');
   assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'后退后面板恢复');
