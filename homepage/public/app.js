@@ -30,16 +30,8 @@ document.querySelectorAll('[data-logout]').forEach(button=>button.addEventListen
 }));
 
 
-document.querySelector('[data-text-tool]')?.addEventListener('input',event=> {
-  const value=event.target.value;
-  document.querySelector('[data-char-count]').textContent=[...value].length;
-  document.querySelector('[data-word-count]').textContent=[...new Intl.Segmenter('zh-CN',{granularity:'word'}).segment(value)].filter(s=>s.isWordLike).length;
-  document.querySelector('[data-line-count]').textContent=value ? value.split('\n').length : 0;
-});
-document.querySelector('[data-format-json]')?.addEventListener('click',()=> {
-  const input=document.querySelector('[data-json-tool]'); const message=document.querySelector('[data-json-message]');
-  try{input.value=JSON.stringify(JSON.parse(input.value),null,2);message.textContent='格式正确，已整理。';}catch{message.textContent='JSON 格式有误，请检查引号、逗号和括号。';}
-});
+// 工具箱（文本统计、JSON 格式化及模型工具面板）的交互已移到 /assets/tools.js，只随工具箱页面加载。
+
 
 let followingSync = false;
 function syncMessage(job) {

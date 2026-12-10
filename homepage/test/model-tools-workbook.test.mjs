@@ -92,10 +92,10 @@ test('表格解析库只在选了文件后才加载：页面与核心模块不�
     assert.doesNotMatch(fs.readFileSync(path.join(ROOT,name),'utf8'),/import\s*(?:\{[^}]*\}\s*from\s*)?['"]\.[^'"]*(?:workbook\.mjs|vendor\/xlsx)/,'核心模块互不拖累: '+name);
   const scan=dirPath=>fs.readdirSync(dirPath,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?scan(path.join(dirPath,entry.name)):[path.join(dirPath,entry.name)]);
   for(const file of scan(path.join(ROOT,'..','..','src'))){
-    assert.doesNotMatch(fs.readFileSync(file,'utf8'),/model-tools/,'src 里的页面尚未引用 model-tools（界面留给下一轮）: '+path.basename(file));
+    assert.doesNotMatch(fs.readFileSync(file,'utf8'),/model-tools/,'src 里的页面只引用 /assets/tools.js，模型工具模块全部由 tools.js 按需加载: '+path.basename(file));
   }
   for(const page of ['/','/tools','/blog','/about']){
     const html=await(await request(app,page)).text();
-    assert.ok(!html.includes('model-tools'),page+' 不加载模型工具模块');
+    assert.ok(!html.includes('model-tools'),page+' 的 HTML 不直接引用模型工具模块（懒加载从 tools.js 发起）');
   }
 });

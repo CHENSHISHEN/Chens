@@ -190,10 +190,126 @@ try {
   const restored=page.waitForResponse(response=>response.request().method()==='PATCH'&&new URL(response.url()).pathname.startsWith('/api/admin/articles/')&&response.status()===200);
   await row.getByRole('button',{name:'保存',exact:true}).click();await restored;
   await page.screenshot({path:'.local/qa-admin.png',fullPage:true});
-  await page.goto(url+'/tools');await page.locator('[data-text-tool]').fill('你好 world');assert.equal(await page.locator('[data-char-count]').textContent(),'8');
+  // ===== 工具箱：图标墙就地打开、hash 地址、键盘操作；四个面板的端到端（含按需加载的模型工具与 SheetJS）。
+  // 词库与 PDManer 文件用 SheetJS 现做的假数据（与单元测试同款），全部在本机，不上传。
+  const {utils:xlsxUtils,write:xlsxWrite}=await import('../public/model-tools/vendor/xlsx/xlsx.mjs');
+  const dictWb=xlsxUtils.book_new();
+  xlsxUtils.book_append_sheet(dictWb,xlsxUtils.aoa_to_sheet([['演示词库']]),'1-说明');
+  xlsxUtils.book_append_sheet(dictWb,xlsxUtils.aoa_to_sheet([['版本','演示词库'],['源字段名','','常用词英文','','期望英文名'],['客户','','customer','','customer'],['订单金额','','','','od_amt']]),'2-main');
+  xlsxUtils.book_append_sheet(dictWb,xlsxUtils.aoa_to_sheet([['常用词','常用词英文'],['客户','customer'],['订单','order']]),'3-常用词库');
+  xlsxUtils.book_append_sheet(dictWb,xlsxUtils.aoa_to_sheet([['词根','简称','全称','参考缩写','参考全称'],['金额','amt','amount','amt','amount'],['日期','dt','date','dt','date'],['订单','od','order','','']]),'4-词根库');
+  const dictPath=path.join(temporary,'演示词库.xlsm');
+  fs.writeFileSync(dictPath,Buffer.from(xlsxWrite(dictWb,{type:'array',bookType:'xlsm'})));
+  const demoDdl="CREATE TABLE ods.demo_order_detail (\n  pk_order_detail_id STRING COMMENT '订单明细ID,主键',\n  sk_user_id BIGINT COMMENT '用户ID',\n  sk_product_id BIGINT COMMENT '商品ID',\n  order_amount DECIMAL(12,2) COMMENT '订单金额,元',\n  pay_time TIMESTAMP COMMENT '支付时间',\n  order_status TINYINT COMMENT '状态,1-待支付,2-已支付'\n) COMMENT '订单明细表';";
+  const pdmaPath=path.join(temporary,'demo_order_detail.pdma.json');
+  fs.writeFileSync(pdmaPath,JSON.stringify({name:'演示项目',entities:[],refs:[],diagrams:[],images:[],dataTypeMapping:{mappings:{}}}));
+  const toolsCell=(row,col)=>page.locator('[data-field-table] tbody tr').nth(row).locator('td').nth(col).innerText();
+
+  await page.goto(url+'/tools');
+  await page.locator('[data-tools-wall]').waitFor();
+  assert.equal(await page.locator('[data-tool-tile]').count(),4,'图标墙有四个工具');
+  assert.equal(await page.locator('[data-cat-chip][aria-pressed="true"]').getAttribute('data-cat-chip'),'all','默认全部分类');
+  await overflow();
+  // 文本统计：点瓦片就地打开（面板在页面里，不重载），统计行为保持原样。
+  await page.click('[data-tool-tile="text"]');
+  assert.equal(new URL(page.url()).hash,'#tool=text','打开工具写入 hash 地址');
+  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-stage-title]')),true,'打开后焦点落在工具标题');
+  assert.equal(await page.locator('[data-tools-wall]').isHidden(),true,'图标墙收起');
+  await page.locator('[data-text-tool]').fill('你好 world');assert.equal(await page.locator('[data-char-count]').textContent(),'8');
+  // 返回图标墙：焦点回到来源瓦片；浏览器后退回到工具（不离开页面）；刷新后仍在工具里。
+  await page.click('[data-tools-back]');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tools-wall]').hidden),false,'返回后图标墙恢复');
+  assert.equal(new URL(page.url()).hash,'','返回后 hash 清空');
+  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-tool-tile="text"]')),true,'返回后焦点回到来源瓦片');
+  await page.goBack();
+  assert.equal(new URL(page.url()).hash,'#tool=text');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'浏览器后退回到工具');
+  await page.reload();
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'刷新后仍在工具里');
+  await page.click('[data-tools-back]');
+  // 分类筛选写进 hash；从筛选后的墙打开工具时分类保留在地址里。
+  await page.click('[data-cat-chip="model"]');
+  assert.equal(new URL(page.url()).hash,'#cat=model');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-cat-group="basic"]').hidden),true,'筛选后基础工具分组隐藏');
+  await page.click('[data-tool-tile="dict"]');
+  assert.equal(new URL(page.url()).hash,'#cat=model&tool=dict','分类保留在地址里');
+  await page.click('[data-tools-back]');
+  assert.equal(new URL(page.url()).hash,'#cat=model','返回到筛选后的图标墙');
+  await page.click('[data-cat-chip="all"]');
+  // 键盘：Tab 聚焦瓦片后回车打开（瓦片是原生按钮，无事件属性）。
+  await page.locator('[data-tool-tile="json"]').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="json"]').hidden),false,'键盘回车打开工具');
   await page.locator('[data-json-tool]').fill('{"hello":"world"}');await page.locator('[data-format-json]').click();assert((await page.locator('[data-json-tool]').inputValue()).includes('\n'));
+  assert((await page.locator('[data-json-message]').innerText()).includes('格式正确'),'JSON 面板提示格式正确');
+  // 字段标准化端到端：先报「请先选择词库文件」（错误出现在触发按钮旁），再选假词库 → 生成 → 复制/下载。
+  await page.goto(url+'/tools#tool=field');
+  await page.locator('[data-field-generate]').click();
+  assert((await page.locator('[data-field-message]').innerText()).includes('请先选择词库文件'),'错误提示出现在按钮旁');
+  await page.locator('[data-field-dict]').setInputFiles(dictPath);
+  await page.locator('[data-field-meta]').filter({hasText:/词条/}).waitFor();
+  assert((await page.locator('[data-field-meta]').innerText()).includes('演示词库.xlsm'),'文件名与词条数展示出来');
+  await page.locator('[data-field-names]').fill('客户\n订单日期');
+  await page.locator('[data-field-generate]').click();
+  await page.locator('[data-field-table] tbody tr').first().waitFor();
+  assert.equal(await page.locator('[data-field-table] tbody tr').count(),2);
+  assert.equal(await toolsCell(0,1),'✓ 命中');assert.equal(await toolsCell(0,2),'—（整词）');assert.equal(await toolsCell(0,3),'customer');assert.equal(await toolsCell(0,4),'CUSTOMER');
+  assert.equal(await toolsCell(1,1),'✗ 未命中');assert.equal(await toolsCell(1,2),'od · dt');assert.equal(await toolsCell(1,3),'od_dt');assert.equal(await toolsCell(1,4),'OD_DT');
+  await page.evaluate(()=>navigator.clipboard.writeText('__等待复制__'));
+  await page.click('[data-field-copy]');
+  await page.waitForFunction(()=>navigator.clipboard.readText().then(text=>text!=='__等待复制__'),null,{timeout:5000});
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'中文名\t常用词库整词命中\t词根拆分\t推荐英文名\t全大写\n客户\t✓ 命中\t—（整词）\tcustomer\tCUSTOMER\n订单日期\t✗ 未命中\tod · dt\tod_dt\tOD_DT','复制结果与表格一致');
+  const [csvDownload]=await Promise.all([page.waitForEvent('download'),page.click('[data-field-download]')]);
+  const csv=fs.readFileSync(await csvDownload.path(),'utf8');
+  assert.equal(csv.charCodeAt(0),0xFEFF,'CSV 带 UTF-8 BOM');
+  assert.ok(csv.includes('源字段名,匹配方式,常用词匹配-中文')&&csv.includes('参考缩写')&&csv.includes('订单日期,词根拆分'),'CSV 是全部九列');
+  // 模型字典端到端：贴建表语句 → 转换 → 预览与复制；再走「更新 PDManer 文件」的追加/报错/替换三种分支。
+  await page.goto(url+'/tools#tool=dict');
+  await page.locator('[data-dict-sql]').fill(demoDdl);
+  await page.locator('[data-dict-convert]').click();
+  await page.locator('[data-dict-table] tbody tr').first().waitFor();
+  assert.equal(await page.locator('[data-dict-count]').textContent(),'6');
+  assert.equal(await page.locator('[data-dict-table] tbody tr').count(),6);
+  await page.evaluate(()=>navigator.clipboard.writeText('__等待复制__'));
+  await page.click('[data-dict-copy]');
+  await page.waitForFunction(()=>navigator.clipboard.readText().then(text=>text!=='__等待复制__'),null,{timeout:5000});
+  const dictClip=await page.evaluate(()=>navigator.clipboard.readText());
+  assert.equal(dictClip.split('\n').length,6);assert.equal(dictClip.split('\n')[0].split('\t').length,10);
+  assert.ok(dictClip.startsWith('pk_order_detail_id\t订单明细ID\tTRUE\tTRUE'),'复制结果是 PDManer 可粘贴的 10 列 TSV');
+  await page.locator('[data-dict-pdma]').setInputFiles(pdmaPath);
+  assert((await page.locator('[data-dict-pdma-meta]').innerText()).includes('demo_order_detail.pdma.json'));
+  const [pdmaDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-dict-pdma-generate]').click()]);
+  const written=JSON.parse(fs.readFileSync(await pdmaDownload.path(),'utf8'));
+  assert.equal(written.entities.length,1);assert.equal(written.entities[0].defKey,'demo_order_detail');
+  await page.locator('[data-dict-pdma-message]').filter({hasText:'已写入表 demo_order_detail'}).waitFor();
+  // 把下载结果写回同名文件再选进来：同名表已在项目里，不勾选替换 → 报错在按钮旁；勾选 → 替换并下载。
+  fs.copyFileSync(await pdmaDownload.path(),pdmaPath);
+  await page.locator('[data-dict-pdma]').setInputFiles(pdmaPath);
+  await page.locator('[data-dict-pdma-generate]').click();
+  await page.locator('[data-dict-pdma-message]').filter({hasText:'已存在同名表'}).waitFor();
+  await page.locator('[data-dict-replace]').check();
+  const [replaceDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-dict-pdma-generate]').click()]);
+  await page.locator('[data-dict-pdma-message]').filter({hasText:'已替换表'}).waitFor();
+  assert.equal(JSON.parse(fs.readFileSync(await replaceDownload.path(),'utf8')).entities.length,1,'替换后仍是一张表');
   await page.setViewportSize({width:390,height:844});
   for(const route of ['/','/knowledge','/tools','/admin','/about']){await page.goto(url+route);await overflow();}
+  // 手机工具箱：图标墙两列；面板顶栏两行（返回独占一行）；字段结果表横向滚动而不是挤压换行。
+  await page.goto(url+'/tools');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.tools-grid')).gridTemplateColumns.split(' ').length),2,'手机图标墙两列');
+  await page.goto(url+'/tools#tool=json');
+  assert(await page.evaluate(()=>{const back=document.querySelector('[data-tools-back]').getBoundingClientRect();const icon=document.querySelector('[data-stage-icon]').getBoundingClientRect();return back.bottom<=icon.top+1;}),'手机顶栏两行：返回按钮独占一行');
+  await overflow();
+  await page.goto(url+'/tools#tool=field');
+  await page.locator('[data-field-dict]').setInputFiles(dictPath);
+  await page.locator('[data-field-meta]').filter({hasText:/词条/}).waitFor();
+  await page.locator('[data-field-names]').fill('企业名称\n统一社会信用代码\n最近登录时间');
+  await page.locator('[data-field-generate]').click();
+  await page.locator('[data-field-table] tbody tr').first().waitFor();
+  assert.equal(await page.locator('[data-field-table] tbody tr').count(),3);
+  assert(await page.evaluate(()=>{const sc=document.querySelector('[data-field-table]').parentElement;return sc.scrollWidth>sc.clientWidth;}),'字段结果表在容器里横向滚动');
+  await overflow();
+  await page.goto(url+'/tools#tool=dict');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="dict"]').hidden),false,'手机深链接直达模型字典');
   await page.goto(url);await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'.local/qa-mobile.png',fullPage:true});
   await page.setViewportSize({width:1440,height:1080});await page.goto(`http://127.0.0.1:${publisherPort}`);await page.locator('.publisher-file').first().waitFor();
   assert.equal(await page.locator('.publisher-file').count(),3);
