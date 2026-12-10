@@ -46,8 +46,33 @@ test('大纲只列文章自己的标题：嵌入文章的标题与被隐藏的�
   const innerPage=await(await send('/notes/'+index.notes.find(n=>n.title==='内层文章').id,{auth:admin})).text();
   assert(innerPage.includes('toc-l2'),'文章自己的标题正常进大纲');
   const css=(await(await send('/assets/app.css')).text()).replace(/\s+/g,'');
+  const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
   assert(css.includes('.proseh2[id],.proseh3[id]{scroll-margin-top:96px}'),'锚点定位为固定页头预留偏移');
-  assert(css.includes('.reading-layout{display:grid'),'宽屏下大纲与文章分栏');
+  const layoutRule=bodyOf('.reading-layout');
+  assert(layoutRule.startsWith('display:grid;grid-template-columns:192pxminmax(0,800px);column-gap:48px;justify-content:end'),'宽屏下大纲是 192px 细线列、正文列贴右缘且保持 800px');
+  const wideToc=bodyOf('.reading-layout.reading-toc');
+  assert(wideToc.includes('position:sticky;top:94px')&&wideToc.includes('margin:36px00'),'宽屏大纲列在文章左上角粘性停留');
+  const wideSummary=bodyOf('.reading-layout.reading-tocsummary');
+  assert(wideSummary.includes('pointer-events:none')&&wideSummary.includes('border:0'),'宽屏表头压成一行小字，不再是大面板的开关');
+  const wideList=bodyOf('.reading-layout.toc-list');
+  assert(!wideList.includes('border:1px')&&!wideList.includes('background:color-mix'),'宽屏目录没有面板边框和底色');
+  assert(css.includes('@media(min-width:1360px){'),'1360px 以上才展开侧栏目录');
+  assert(bodyOf('.reading-layout.reading').includes('margin:32px00'),'宽屏正文占满 800px 轨道，短文不再因 auto 边距缩窄悬中');
+  assert(bodyOf('.reading-toc').includes('max-width:800px;margin:14pxauto0'),'窄屏目录收成文章顶部一行，与正文同宽对齐');
+  assert(bodyOf('.reading-tocsummary').includes('border:1pxsolidvar(--line);border-radius:9px'),'窄屏收起态是一个可点的「大纲」折叠条');
+  const lineRule=bodyOf('.toc-list::before');
+  assert(lineRule.includes("content:'';position:absolute;left:14px;top:9px;bottom:9px;width:1px"),'目录是一条细竖线，不是一排胶囊');
+  assert(bodyOf('.reading-layout.toc-list::before').includes('left:4px'),'宽屏细竖线贴着目录列左缘');
+  const itemRule=bodyOf('.toc-lista');
+  assert(itemRule.includes('font-size:12px')&&itemRule.includes('overflow-wrap:anywhere'),'小节 12px，长标题换行');
+  assert(!itemRule.includes('white-space:nowrap')&&!itemRule.includes('text-overflow'),'长标题不用省略号截断');
+  const l2Rule=bodyOf('.toc-list:where(li.toc-l2)a');
+  assert(l2Rule.includes('65%')&&l2Rule.includes('var(--text)'),'二级标题比三级亮一档');
+  assert(bodyOf('.toc-listli.toc-l3a').includes('padding-left:44px'),'三级标题缩进并淡一档');
+  const markerRule=bodyOf('.toc-lista::before');
+  assert(markerRule.includes('background:var(--accent)')&&markerRule.includes('opacity:0'),'琥珀色当前位置标记默认隐藏');
+  assert(bodyOf('.toc-lista.toc-current::before').includes('opacity:1'),'读到哪一节，标记停在哪一节');
+  assert(bodyOf('.toc-lista.toc-current').includes('color:var(--accent);font-weight:500'),'当前小节文字变琥珀色');
 });
 
 test('没有可用标题时不输出大纲，版面保持原样',async t=>{

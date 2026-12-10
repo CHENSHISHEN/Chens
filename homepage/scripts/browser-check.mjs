@@ -47,7 +47,21 @@ try {
   await attach(context);
   const page=await context.newPage();
   const overflow=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'页面横向溢出：'+page.url());
-  await page.goto(url);await page.locator('.space-post').first().waitFor();assert.equal(await page.locator('.space-post').count(),3);await overflow();
+  // 页头标志：c_ 由内联 SVG 绘制，每条笔画都要完整落在方框内（距边框内沿 ≥ 2px），桌面与手机视口各量一次。
+  const brandInkWithinBox=async label=>{
+    const ink=await page.evaluate(() => {
+      const mark=document.querySelector('.space-brand .brand-mark');
+      const box=mark.getBoundingClientRect();
+      const border=parseFloat(getComputedStyle(mark).borderLeftWidth)||0;
+      return {box:{left:box.left,top:box.top,right:box.right,bottom:box.bottom},border,paths:[...mark.querySelectorAll('svg path')].map(path => {
+        const b=path.getBBox();const m=path.getScreenCTM();const half=Number(path.getAttribute('stroke-width'))/2;
+        return {left:m.e+b.x*m.a-half*m.a,right:m.e+(b.x+b.width)*m.a+half*m.a,top:m.f+b.y*m.d-half*m.d,bottom:m.f+(b.y+b.height)*m.d+half*m.d};
+      })};
+    });
+    assert(ink.paths.length===2,'页头标志由两条笔画路径绘制（'+label+'）');
+    for(const path of ink.paths)assert(path.left>=ink.box.left+ink.border+2&&path.right<=ink.box.right-ink.border-2&&path.top>=ink.box.top+ink.border+2&&path.bottom<=ink.box.bottom-ink.border-2,label+'视口下标志笔画完整落在方框内（距边框内沿 ≥ 2px）：'+JSON.stringify(path));
+  };
+  await page.goto(url);await page.locator('.space-post').first().waitFor();assert.equal(await page.locator('.space-post').count(),3);await overflow();await brandInkWithinBox('桌面');
   fs.mkdirSync('.local',{recursive:true});await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'.local/qa-desktop.png',fullPage:true});
   // 文章代码块复制按钮：前端注入、复制原文、键盘可用、失败有提示；390 宽不溢出、按钮不压代码也不跟着滚走。
   await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();await overflow();
@@ -76,7 +90,7 @@ try {
   await copyButton.click();await page.getByRole('status').filter({hasText:'复制失败'}).waitFor();
   assert.equal(await copyButton.textContent(),'复制','复制失败时不显示已复制，改为可见提示');
   await page.setViewportSize({width:390,height:844});
-  await page.goto(url+'/notes/'+copyNote);await overflow();
+  await page.goto(url+'/notes/'+copyNote);await overflow();await brandInkWithinBox('390 手机');
   assert(await page.evaluate(() => {
     const pre=[...document.querySelectorAll('.prose pre')].find(n => n.textContent.includes('modprobe'));
     const rect=pre.parentElement.querySelector('.code-copy').getBoundingClientRect();
@@ -88,6 +102,23 @@ try {
   await page.locator('.prose pre').first().evaluate(n => { n.scrollLeft=n.scrollWidth; });
   const scrolledBox=await copyButton.boundingBox();
   assert(Math.abs(scrolledBox.x-buttonBox.x)<0.5&&Math.abs(scrolledBox.y-buttonBox.y)<0.5,'代码横向滚动时复制按钮不跟着滚走');
+  // 窄屏大纲：默认收成一行折叠条（与正文同宽对齐），点开是同款细线列表；点某一节先收起再跳转。
+  const narrowToc=await page.evaluate(() => {
+    const toc=document.querySelector('[data-reading-toc]');
+    const rect=toc.getBoundingClientRect();
+    const article=document.querySelector('.reading').getBoundingClientRect();
+    return {open:toc.open,tabIndex:toc.querySelector('summary').tabIndex,width:rect.width,left:rect.left,articleLeft:article.left,articleWidth:article.width,lineWidth:getComputedStyle(toc.querySelector('.toc-list'),'::before').width};
+  });
+  assert(narrowToc.open===false&&narrowToc.tabIndex===0,'窄屏大纲默认收起且表头可键盘开合');
+  assert(Math.abs(narrowToc.width-narrowToc.articleWidth)<0.5&&Math.abs(narrowToc.left-narrowToc.articleLeft)<0.5,'窄屏折叠条与正文同宽对齐（width='+narrowToc.width.toFixed(0)+' vs 正文 '+narrowToc.articleWidth.toFixed(0)+'）');
+  assert(narrowToc.lineWidth==='1px','窄屏展开后同样是细线列表');
+  await page.click('.reading-toc summary');
+  assert(await page.evaluate(()=>document.querySelector('[data-reading-toc]').open),'点「大纲」展开细线列表');
+  await page.click('.toc-list a');
+  await page.waitForTimeout(1500);
+  assert(await page.evaluate(()=>!document.querySelector('[data-reading-toc]').open),'点某一节后目录收起');
+  const narrowHeadingTop=await page.evaluate(()=>document.querySelector('.prose > h2[id]').getBoundingClientRect().top);
+  assert(narrowHeadingTop>=78,'收起后落点不被固定页头盖住（top='+narrowHeadingTop.toFixed(0)+'）');
   await page.setViewportSize({width:1440,height:1080});
   // 文章大纲：只列文章自己的标题（嵌入文章的标题不算），点击定位不被页头盖住，滚动高亮当前小节。
   await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();
@@ -99,6 +130,22 @@ try {
   const headingTop=await page.evaluate(()=>document.querySelector('.prose > h2[id]').getBoundingClientRect().top);
   assert(headingTop>=78,'点击大纲后标题不被固定页头盖住（top='+headingTop.toFixed(0)+'）');
   assert(await page.evaluate(()=>document.querySelector('.toc-list a.toc-current')!==null),'滚动后大纲高亮当前小节');
+  // 宽屏细线目录：192px 窄列 + 48px 间距、无面板边框底色、1px 细竖线、表头不是开关、当前位置带琥珀色标记。
+  const wideToc=await page.evaluate(() => {
+    const toc=document.querySelector('[data-reading-toc]');
+    const list=toc.querySelector('.toc-list');
+    const tocRect=toc.getBoundingClientRect();
+    const article=document.querySelector('.reading').getBoundingClientRect();
+    const marker=getComputedStyle(document.querySelector('.toc-list a.toc-current'),'::before');
+    return {width:tocRect.width,gap:article.left-tocRect.right,sticky:getComputedStyle(toc).position,summaryBorder:getComputedStyle(toc.querySelector('summary')).borderTopWidth,tabIndex:toc.querySelector('summary').tabIndex,listBorder:getComputedStyle(list).borderTopWidth,listBackground:getComputedStyle(list).backgroundColor,lineWidth:getComputedStyle(list,'::before').width,markerOpacity:marker.opacity,markerColor:marker.backgroundColor,articleWidth:article.width};
+  });
+  assert(Math.abs(wideToc.width-192)<0.5&&Math.abs(wideToc.gap-48)<0.5,'宽屏大纲是 192px 窄列、与正文间隔 48px（width='+wideToc.width.toFixed(0)+' gap='+wideToc.gap.toFixed(0)+'）');
+  assert(Math.abs(wideToc.articleWidth-800)<0.5,'宽屏正文保持 800px（实测 '+wideToc.articleWidth.toFixed(0)+'）');
+  assert(wideToc.sticky==='sticky','宽屏大纲列粘性停留');
+  assert(wideToc.summaryBorder==='0px'&&wideToc.listBorder==='0px'&&wideToc.listBackground==='rgba(0, 0, 0, 0)','宽屏大纲没有面板边框和底色');
+  assert(wideToc.lineWidth==='1px','宽屏目录是一条 1px 细竖线');
+  assert.equal(wideToc.tabIndex,-1,'宽屏表头不是可聚焦的开关');
+  assert(wideToc.markerOpacity==='1'&&wideToc.markerColor==='rgb(234, 180, 100)','当前位置带琥珀色标记');
   await page.goto(url+'/login');const pageLogin=page.locator('.auth [data-login]');await pageLogin.getByLabel('用户名',{exact:true}).fill('tester');await pageLogin.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await pageLogin.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
