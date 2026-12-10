@@ -28,10 +28,13 @@
   }]));
 
   let current = { tool: '', cat: '' };
-  let openedFrom = null; // 从图标墙打开时来源瓦片，返回时把焦点还给它
+  // 本次页面加载的标识：history.state 里带同一个标识的记录，才认作「这次从图标墙点开的」。
+  // 刷新或从别处用 #tool=… 进来时标识对不上，返回按钮就走「补一条墙记录」的老路。
+  const session = Math.random().toString(36).slice(2);
+  let pendingTile = null; // history.back() 回墙后要聚焦的瓦片（popstate 是异步的，先记下）
 
   // 地址方案：/tools 本体是图标墙；#cat=模型 分类筛选；#tool=xxx 打开工具（保持 no-JS 也能看到全部面板）。
-  // hash 从不发给服务端，所以任何深链接拿到的 HTML 都完整包含墙和四个面板；刷新、前进、后退都由 hashchange 恢复。
+  // hash 从不发给服务端，所以任何深链接拿到的 HTML 都完整包含墙和四个面板；刷新、前进、后退都由 hashchange/popstate 恢复。
   function parseHash() {
     const params = new URLSearchParams(location.hash.startsWith('#') ? location.hash.slice(1) : '');
     const tool = params.get('tool');
@@ -66,30 +69,37 @@
     } else {
       stage.hidden = true;
       wall.hidden = false;
-      if (focus === 'tile' && openedFrom) { openedFrom.focus(); openedFrom = null; }
     }
   }
   function navigate(state, focus) {
     current = state;
-    apply(state, focus); // 立即生效（焦点在这里给出）；随后的 hashchange 再 apply 一次也无妨（幂等）
+    apply(state, focus); // 立即生效（pushState 不触发 hashchange，不能等事件）
     const target = hrefFor(state);
-    const here = location.hash || '';
-    if (here === target) return;
-    if (target) location.hash = target;
+    if ((location.hash || '') === target) return;
+    if (target) history.pushState({ toolsFrom: session, tile: state.tool || null }, '', target);
     else history.pushState(null, '', location.pathname + location.search);
   }
   function syncFromLocation() {
     current = parseHash();
     apply(current);
+    if (!current.tool && pendingTile) { pendingTile.focus(); pendingTile = null; }
   }
   addEventListener('hashchange', syncFromLocation);
   addEventListener('popstate', syncFromLocation);
   for (const chip of chips) chip.addEventListener('click', () => navigate({ tool: '', cat: chip.dataset.catChip }));
   for (const tile of tiles) tile.addEventListener('click', () => {
-    openedFrom = tile;
     navigate({ tool: tile.dataset.toolTile, cat: current.cat }, 'title');
   });
-  backBtn.addEventListener('click', () => navigate({ tool: '', cat: current.cat }, 'tile'));
+  backBtn.addEventListener('click', () => {
+    if (history.state?.toolsFrom === session) {
+      // 这条工具记录是本页从墙里点开的：直接退回墙上那条记录（不新增历史），浏览器后退就能离开工具箱页。
+      pendingTile = tiles.find(tile => tile.dataset.toolTile === history.state.tile) || null;
+      history.back();
+    } else {
+      // 深链接或刷新后的工具页没有可退回的墙，补一条墙记录（浏览器后退仍回到工具）。
+      navigate({ tool: '', cat: current.cat });
+    }
+  });
   current = parseHash();
   apply(current, current.tool ? 'title' : undefined);
 
@@ -155,7 +165,7 @@
       cells.forEach((cell, index) => {
         const td = document.createElement('td');
         td.textContent = cell;
-        if (index >= 3) td.className = 'mono';
+        td.className = index === 1 ? (cell.startsWith('✓') ? 'hit' : 'miss') : index >= 3 ? 'mono' : '';
         tr.append(td);
       });
       return tr;
@@ -233,6 +243,7 @@
     dictBody.replaceChildren(...fields.map((field, index) => {
       const cells = [String(index + 1), field.fieldNameEn, field.dataType, field.precision || '—', field.scale || '—', field.isPk === 'TRUE' ? '✓' : '', field.isSk === 'TRUE' ? '✓' : '', field.fieldNameCn, field.extraDesc];
       const tr = document.createElement('tr');
+      tr.className = field.isPk === 'TRUE' ? 'is-pk' : '';
       cells.forEach((cell, cellIndex) => {
         const td = document.createElement('td');
         td.textContent = cell;

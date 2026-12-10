@@ -216,25 +216,41 @@ try {
   assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-stage-title]')),true,'打开后焦点落在工具标题');
   assert.equal(await page.locator('[data-tools-wall]').isHidden(),true,'图标墙收起');
   await page.locator('[data-text-tool]').fill('你好 world');assert.equal(await page.locator('[data-char-count]').textContent(),'8');
-  // 返回图标墙：焦点回到来源瓦片；浏览器后退回到工具（不离开页面）；刷新后仍在工具里。
+  // 返回图标墙（从墙里点开的工具）：history.back() 退回墙上那条记录——不新增历史、焦点回到来源瓦片，
+  // 之后浏览器后退直接离开工具箱页，而不是回到工具。
+  const depthAtTool=await page.evaluate(()=>history.length);
   await page.click('[data-tools-back]');
-  assert.equal(await page.evaluate(()=>document.querySelector('[data-tools-wall]').hidden),false,'返回后图标墙恢复');
+  await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
   assert.equal(new URL(page.url()).hash,'','返回后 hash 清空');
+  assert.equal(await page.evaluate(()=>history.length),depthAtTool,'返回不新增历史记录');
   assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-tool-tile="text"]')),true,'返回后焦点回到来源瓦片');
   await page.goBack();
-  assert.equal(new URL(page.url()).hash,'#tool=text');
-  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'浏览器后退回到工具');
+  assert(!new URL(page.url()).hash.includes('tool='),'返回后浏览器后退离开工具箱页');
+  // 直接用网址打开的工具（深链接、刷新后）没有可退回的墙：返回按钮补一条墙记录，浏览器后退仍回到工具。
+  await page.goto(url+'/tools#tool=text');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'网址直达工具面板打开');
+  await page.click('[data-tools-back]');
+  await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
+  assert.equal(new URL(page.url()).hash,'','深链接返回仍停在工具箱页');
+  await page.goBack();
+  assert.equal(new URL(page.url()).hash,'#tool=text','深链接返回后浏览器后退回到工具');
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'后退后面板恢复');
+  // 刷新后是新的页面实例：工具记录上的标记来自旧实例，返回按钮同样按深链接处理。
   await page.reload();
   assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="text"]').hidden),false,'刷新后仍在工具里');
   await page.click('[data-tools-back]');
-  // 分类筛选写进 hash；从筛选后的墙打开工具时分类保留在地址里。
+  await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
+  assert.equal(new URL(page.url()).hash,'','刷新后返回按深链接处理，仍停在工具箱页');
+  // 分类筛选写进 hash；从筛选后的墙打开工具再返回：回到筛选后的墙，焦点回到刚才的瓦片。
   await page.click('[data-cat-chip="model"]');
   assert.equal(new URL(page.url()).hash,'#cat=model');
   assert.equal(await page.evaluate(()=>document.querySelector('[data-cat-group="basic"]').hidden),true,'筛选后基础工具分组隐藏');
   await page.click('[data-tool-tile="dict"]');
   assert.equal(new URL(page.url()).hash,'#cat=model&tool=dict','分类保留在地址里');
   await page.click('[data-tools-back]');
+  await page.waitForFunction(()=>!document.querySelector('[data-tools-wall]').hidden);
   assert.equal(new URL(page.url()).hash,'#cat=model','返回到筛选后的图标墙');
+  assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('[data-tool-tile="dict"]')),true,'返回后焦点回到来源瓦片');
   await page.click('[data-cat-chip="all"]');
   // 键盘：Tab 聚焦瓦片后回车打开（瓦片是原生按钮，无事件属性）。
   await page.locator('[data-tool-tile="json"]').focus();
@@ -263,6 +279,7 @@ try {
   const csv=fs.readFileSync(await csvDownload.path(),'utf8');
   assert.equal(csv.charCodeAt(0),0xFEFF,'CSV 带 UTF-8 BOM');
   assert.ok(csv.includes('源字段名,匹配方式,常用词匹配-中文')&&csv.includes('参考缩写')&&csv.includes('订单日期,词根拆分'),'CSV 是全部九列');
+  assert(await page.evaluate(()=>{const sc=document.querySelector('[data-field-table]').parentElement;return sc.scrollWidth<=sc.clientWidth;}),'1440 下字段结果表完整显示（无横向滚动）');
   // 模型字典端到端：贴建表语句 → 转换 → 预览与复制；再走「更新 PDManer 文件」的追加/报错/替换三种分支。
   await page.goto(url+'/tools#tool=dict');
   await page.locator('[data-dict-sql]').fill(demoDdl);
@@ -291,6 +308,7 @@ try {
   const [replaceDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-dict-pdma-generate]').click()]);
   await page.locator('[data-dict-pdma-message]').filter({hasText:'已替换表'}).waitFor();
   assert.equal(JSON.parse(fs.readFileSync(await replaceDownload.path(),'utf8')).entities.length,1,'替换后仍是一张表');
+  assert(await page.evaluate(()=>{const sc=document.querySelector('[data-dict-table]').parentElement;return sc.scrollWidth<=sc.clientWidth;}),'1440 下模型字典表完整显示（无横向滚动）');
   await page.setViewportSize({width:390,height:844});
   for(const route of ['/','/knowledge','/tools','/admin','/about']){await page.goto(url+route);await overflow();}
   // 手机工具箱：图标墙两列；面板顶栏两行（返回独占一行）；字段结果表横向滚动而不是挤压换行。
@@ -310,6 +328,10 @@ try {
   await overflow();
   await page.goto(url+'/tools#tool=dict');
   assert.equal(await page.evaluate(()=>document.querySelector('[data-tool-panel="dict"]').hidden),false,'手机深链接直达模型字典');
+  await page.locator('[data-dict-sql]').fill(demoDdl);
+  await page.locator('[data-dict-convert]').click();
+  await page.locator('[data-dict-table] tbody tr').first().waitFor();
+  assert(await page.evaluate(()=>{const sc=document.querySelector('[data-dict-table]').parentElement;return sc.scrollWidth>sc.clientWidth;}),'手机上模型字典表仍在容器里横向滚动');
   await page.goto(url);await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'.local/qa-mobile.png',fullPage:true});
   await page.setViewportSize({width:1440,height:1080});await page.goto(`http://127.0.0.1:${publisherPort}`);await page.locator('.publisher-file').first().waitFor();
   assert.equal(await page.locator('.publisher-file').count(),3);
