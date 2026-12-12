@@ -317,7 +317,12 @@ if(prose){
   const fine=matchMedia('(hover:hover) and (pointer:fine)').matches;
   hint.textContent=fine?'滚轮缩放 · 拖拽查看 · Esc 关闭':'双指缩放 · 拖拽查看';
   let scale=1,fit=1,x=0,y=0,opener=null;
-  const apply=()=>{img.style.setProperty('--lb-scale',scale);img.style.setProperty('--lb-x',x+'px');img.style.setProperty('--lb-y',y+'px');pct.textContent=Math.round(scale*100)+'%';};
+  // 偏移是图像中心相对舞台中心的量。图比舞台大的方向，限制在正好盖住舞台的范围内（舞台里始终有图）；比舞台小的方向为 0（居中）
+  const apply=()=>{
+    const overX=img.naturalWidth*scale-stage.clientWidth,overY=img.naturalHeight*scale-stage.clientHeight;
+    x=overX>0?Math.max(-overX/2,Math.min(overX/2,x)):0;y=overY>0?Math.max(-overY/2,Math.min(overY/2,y)):0;
+    img.style.setProperty('--lb-scale',scale);img.style.setProperty('--lb-x',x+'px');img.style.setProperty('--lb-y',y+'px');pct.textContent=Math.round(scale*100)+'%';
+  };
   function ready(){
     // 适应档 = min(舞台宽/图宽, 舞台高/图高)，用实测舞台尺寸算，不写死边距
     fit=Math.min(stage.clientWidth/img.naturalWidth,stage.clientHeight/img.naturalHeight)||1;
@@ -327,7 +332,8 @@ if(prose){
     opener=trigger;
     const source=trigger.querySelector('img');
     img.classList.add('lb-loading');
-    img.src=source.currentSrc||source.src;img.alt=source.alt||'';    box.hidden=false;document.body.style.overflow='hidden'; // 先展开再算适应档：hidden 的舞台量不出尺寸
+    img.src=source.currentSrc||source.src;img.alt=source.alt||'';
+    box.hidden=false;document.body.style.overflow='hidden'; // 先展开再算适应档：hidden 的舞台量不出尺寸
     if(img.complete&&img.naturalWidth)ready();else img.onload=ready;
     box.querySelector('.lb-close').focus();
   }
@@ -336,18 +342,29 @@ if(prose){
     box.hidden=true;document.body.style.overflow='';img.src='';
     opener?.focus?.();opener=null;
   }
-  // 围绕指定点缩放（默认舞台中心）：保持该点下的图像位置不变，拖拽量同步补偿
+  // 围绕指定点缩放（默认舞台中心）：保持该点下的图像位置不变。锚点按舞台中心坐标算（x/y 即相对中心的偏移）
   function zoom(next,cx,cy){
     const rect=stage.getBoundingClientRect();
-    const ox=cx===undefined?rect.width/2:cx-rect.left,oy=cy===undefined?rect.height/2:cy-rect.top;
+    const ox=cx===undefined?0:cx-rect.left-rect.width/2,oy=cy===undefined?0:cy-rect.top-rect.height/2;
     const k=next/scale;x=ox-(ox-x)*k;y=oy-(oy-y)*k;scale=next;apply();
   }
-  // 正文图片包一层按钮：可点击、可 Tab/回车打开；悬停药丸与光标由 CSS 呈现。链接里的图不包（按钮不能嵌在链接里）
+  // 正文图片包一层按钮：可点击、可 Tab/回车打开；悬停药丸与光标由 CSS 呈现。
+  // 只包「整段就是一张图」的图片（父节点是 p 且除 img 和空白没有别的内容）；
+  // 行内小图（图标、徽章）不包，避免把段落拆成三行；链接里的图不包（按钮不能嵌在链接里）
   for(const source of prose.querySelectorAll('img')){
-    if(source.closest('a')||source.closest('.img-zoom'))continue;
+    const p=source.parentElement;
+    const alone=p?.tagName==='P'&&[...p.childNodes].every(n=>n===source||(n.nodeType===3&&!n.textContent.trim()));
+    if(!alone||source.closest('a')||source.closest('.img-zoom'))continue;
     const btn=document.createElement('button');btn.type='button';btn.className='img-zoom';btn.setAttribute('aria-label','放大查看图片');
     source.before(btn);btn.append(source);
   }
+  // 悬停药丸跟着光标走并限制在图内：很高的截图若把药丸放在正中，会落在首屏之外
+  if(matchMedia('(hover:hover)').matches)document.addEventListener('pointermove',event=>{
+    const btn=event.target.closest?.('.img-zoom');if(!btn)return;
+    const rect=btn.getBoundingClientRect();
+    btn.style.setProperty('--pill-x',Math.max(56,Math.min(rect.width-56,event.clientX-rect.left))+'px');
+    btn.style.setProperty('--pill-y',Math.max(28,Math.min(rect.height-28,event.clientY-rect.top))+'px');
+  },{passive:true});
   document.addEventListener('click',event=>{
     if(box.hidden){const trigger=event.target.closest?.('.img-zoom');if(trigger)open(trigger);}
     else if(event.target.closest?.('.lb-close'))close();
@@ -355,23 +372,28 @@ if(prose){
   box.addEventListener('click',event=>{
     const button=event.target.closest?.('[data-lb]');if(!button)return;
     if(button.dataset.lb==='in')zoom(Math.min(8,scale*1.25));
-    else if(button.dataset.lb==='out')zoom(Math.max(.2,scale/1.25));
-    else if(button.dataset.lb==='pixel'){scale=1;x=0;y=0;apply();}
+    else if(button.dataset.lb==='out')zoom(Math.max(Math.min(.2,fit),scale/1.25)); // 下限不高于适应档，很高的图缩小不会反而变大
+    else if(button.dataset.lb==='pixel'){scale=1;x=(img.naturalWidth-stage.clientWidth)/2;y=(img.naturalHeight-stage.clientHeight)/2;apply();} // 比舞台大的方向从左上角开始露，小的方向由 apply 归中
     else if(button.dataset.lb==='fit'){scale=fit;x=0;y=0;apply();}
   });
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!box.hidden)close();});
   stage.addEventListener('wheel',event=>{
     if(box.hidden)return;event.preventDefault();
-    zoom(Math.min(8,Math.max(.2,scale*(event.deltaY<0?1.1:1/1.1))),event.clientX,event.clientY);
+    zoom(Math.min(8,Math.max(Math.min(.2,fit),scale*(event.deltaY<0?1.1:1/1.1))),event.clientX,event.clientY);
   },{passive:false});
   // 拖拽与双指捏合：stage 上 touch-action:none（CSS），双指距离变化换算缩放、中点位移换算平移
-  const pointers=new Map();let startX=0,startY=0,baseX=0,baseY=0,pinchDist=0,pinchScale=1,moved=false;
+  const pointers=new Map();let startX=0,startY=0,baseX=0,baseY=0,moved=false;
+  let pinchDist=0,pinchScale=1,pinchCx=0,pinchCy=0,pinchX0=0,pinchY0=0;
   stage.addEventListener('pointerdown',event=>{
     if(box.hidden||event.button)return;
     stage.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId,[event.clientX,event.clientY]);
     if(pointers.size===1){startX=event.clientX;startY=event.clientY;baseX=x;baseY=y;moved=false;}
-    else if(pointers.size===2){const[p1,p2]=[...pointers.values()];pinchDist=Math.hypot(p1[0]-p2[0],p1[1]-p2[1]);pinchScale=scale;}
+    else if(pointers.size===2){ // 记起始中点与当时的偏移：以起始中点为锚，加上中点位移（两指同向平移也跟着走）
+      const[p1,p2]=[...pointers.values()];
+      pinchDist=Math.hypot(p1[0]-p2[0],p1[1]-p2[1]);pinchScale=scale;
+      pinchCx=(p1[0]+p2[0])/2;pinchCy=(p1[1]+p2[1])/2;pinchX0=x;pinchY0=y;
+    }
   });
   stage.addEventListener('pointermove',event=>{
     if(!pointers.has(event.pointerId))return;
@@ -382,12 +404,21 @@ if(prose){
       x=baseX+dx;y=baseY+dy;apply();
     }else if(pointers.size===2&&pinchDist>0){
       const[p1,p2]=[...pointers.values()];
-      const cx=(p1[0]+p2[0])/2,cy=(p1[1]+p2[1])/2;
-      moved=true;
-      zoom(Math.min(8,Math.max(.2,pinchScale*Math.hypot(p1[0]-p2[0],p1[1]-p2[1])/pinchDist)),cx,cy);
+      const rect=stage.getBoundingClientRect();
+      const next=Math.min(8,Math.max(Math.min(.2,fit),pinchScale*Math.hypot(p1[0]-p2[0],p1[1]-p2[1])/pinchDist));
+      const k=next/pinchScale;
+      x=((p1[0]+p2[0])/2-rect.left-rect.width/2)-(pinchCx-rect.left-rect.width/2-pinchX0)*k;
+      y=((p1[1]+p2[1])/2-rect.top-rect.height/2)-(pinchCy-rect.top-rect.height/2-pinchY0)*k;
+      scale=next;moved=true;apply();
     }
   });
-  const drop=event=>pointers.delete(event.pointerId);
+  const drop=event=>{
+    pointers.delete(event.pointerId);
+    if(pointers.size===1){ // 捏合后抬起一根手指：剩下那根从当前位置继续拖，不跳
+      const[[px,py]]=[...pointers.values()];
+      startX=px;startY=py;baseX=x;baseY=y;pinchDist=0;
+    }
+  };
   stage.addEventListener('pointerup',drop);
   stage.addEventListener('pointercancel',drop);
   stage.addEventListener('click',event=>{
