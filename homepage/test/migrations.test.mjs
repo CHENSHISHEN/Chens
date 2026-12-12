@@ -17,7 +17,7 @@ test('旧知识库迁移保留权限、回填本地元数据与索引，重启�
   try{
     const ready=store.article('ready');assert.equal(ready.access,'members');assert.equal(ready.published,1);assert.equal(ready.ready,1);assert.equal(ready.content_sha,'old-sha');assert(ready.summary.includes('数仓内容'));assert.deepEqual(ready.ref_targets,['关联']);
     assert.equal(store.article('pending').ready,0);assert.equal(store.articlePage(null,{query:'数仓'}).total,0);assert.equal(store.articlePage({role:'member'},{query:'数仓'}).total,1);
-    assert.equal(store.db.prepare('SELECT count(*) AS n FROM schema_migrations').get().n,5);
+    assert.equal(store.db.prepare('SELECT count(*) AS n FROM schema_migrations').get().n,6);
   }finally{store.close();}
-  store=new Store(database);try{assert.equal(store.db.prepare('SELECT count(*) AS n FROM schema_migrations').get().n,5);assert.equal(store.article('ready').access,'members');}finally{store.close();}
+  store=new Store(database);try{assert.equal(store.db.prepare('SELECT count(*) AS n FROM schema_migrations').get().n,6);assert.equal(store.article('ready').access,'members');}finally{store.close();}
 });

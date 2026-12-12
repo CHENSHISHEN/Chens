@@ -34,12 +34,27 @@ document.querySelectorAll('[data-logout]').forEach(button=>button.addEventListen
 
 
 let followingSync = false;
+// 与服务端 views.syncStatus 同一套文案：更新了几篇、是哪几篇、何时完成；没有变化时直说。
 function syncMessage(job) {
   const node = document.querySelector('[data-sync-status]');
   if (!node) return;
-  const labels = { queued: '同步任务已排队', running: '正在同步知识库', succeeded: '知识库已同步', failed: '本次同步失败' };
-  const progress = job.total > 0 ? ` · ${job.completed || 0} / ${job.total}` : '';
-  node.textContent = (labels[job.state] || '正在读取同步进度') + progress + (job.error ? ` · ${job.error}` : '');
+  const recorded = job.state === 'succeeded' && Array.isArray(job.updatedNotes);
+  const notes = recorded ? job.updatedNotes.slice(0, 20) : [];
+  const count = recorded ? job.updatedNotes.length : job.total || 0; // 旧任务没有记录篇目，只按篇数说明
+  const done = count ? `已同步，更新 ${count} 篇` : '已检查，源文件没有变化';
+  const labels = { queued: '同步任务已排队', running: '正在同步知识库', succeeded: done, failed: '本次同步失败' };
+  const progress = job.state === 'succeeded' || !(job.total > 0) ? '' : ` · ${job.completed || 0} / ${job.total}`;
+  const time = job.state === 'succeeded' && job.finishedAt ? ' · ' + new Date(job.finishedAt).toLocaleTimeString('zh-CN', { hour12:false, timeZone:'Asia/Shanghai' }) : '';
+  node.textContent = (labels[job.state] || '正在读取同步进度') + progress + time + (job.error ? ` · ${job.error}` : '');
+  if (notes.length) {
+    const list=document.createElement('span');list.className='sync-notes';list.append('：');
+    notes.forEach((note,index) => {
+      if (index) list.append('、');
+      const link=document.createElement('a');link.href='/notes/'+encodeURIComponent(note.id);link.target='_blank';link.rel='noopener';link.textContent=note.title;
+      list.append(link);
+    });
+    node.append(list);
+  }
   node.dataset.state = job.state || '';
   node.dataset.jobId = String(job.id || '');
   node.classList.toggle('sync-failed', job.state === 'failed');
@@ -59,7 +74,7 @@ async function followSync(result) {
     for (;;) {
       syncMessage(job);
       if (job.state === 'succeeded') {
-        if(window.chenSourceTreeDirty?.()){const node=document.querySelector('[data-sync-status]');if(node)node.textContent='同步完成，当前文章选择或编辑已保留；请完成操作后重新加载目录。';return;}
+        if(window.chenSourceTreeDirty?.()){const node=document.querySelector('[data-sync-status]');if(node)node.append(' · 当前文章选择或编辑已保留；请完成操作后重新加载目录。');return;}
         location.reload();return;
       }
       if (job.state === 'failed') throw new Error(job.error || '同步失败，请重试');

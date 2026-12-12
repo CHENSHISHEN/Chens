@@ -11,6 +11,17 @@ export class SyncJobs {
     this.db.prepare("INSERT OR IGNORE INTO sync_jobs(id,source_key,state,run_after,created_at,updated_at) VALUES (?,?,'queued',?,?,?)").run(id,key,time,time,time);
     return this.db.prepare("SELECT * FROM sync_jobs WHERE source_key=? AND state IN ('queued','running')").get(key);
   }
+  // 本次任务写入过正文的文章。记录在任务行里（跨重试累计）；旧任务没有记录时只带完成时间，由显示处按篇数说明。
+  decorate(job){
+    if(!job||job.state!=='succeeded')return job;
+    const finishedAt=new Date(job.updated_at).toISOString();
+    if(job.updated_notes==null)return {...job,finishedAt}; // 旧任务没有记录篇目，只带完成时间
+    const ids=JSON.parse(job.updated_notes);
+    if(!ids.length)return {...job,finishedAt,updatedNotes:[]};
+    const rows=this.db.prepare(`SELECT id,title FROM articles WHERE provider='github' AND active=1 AND id IN (${ids.map(()=>'?').join(',')})`).all(...ids);
+    const byId=new Map(rows.map(row=>[row.id,row]));
+    return {...job,finishedAt,updatedNotes:ids.flatMap(id=>byId.has(id)?[byId.get(id)]:[])};
+  }
   recover(){this.db.prepare("UPDATE sync_jobs SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,error='服务中断，恢复未完成任务',run_after=?,updated_at=? WHERE state='running'").run(this.now(),this.now());}
   status(job){
     if(!job||job.source_key!==this.key())return;
@@ -28,16 +39,18 @@ export class SyncJobs {
   }
   async runNext(github,{onProgress=()=>{}}={}){
     const job=this.claim();if(!job)return null;this.status(job);
-    const progress=({completed,total})=>{
+    const recorded=new Set(JSON.parse(job.updated_notes||'[]')); // 同一任务重试时接着累计
+    const progress=({completed,total,updated})=>{
       onProgress();
-      this.db.prepare('UPDATE sync_jobs SET completed=?,total=?,updated_at=? WHERE id=?').run(completed,total,this.now(),job.id);
+      if(updated)recorded.add(updated);
+      this.db.prepare('UPDATE sync_jobs SET completed=?,total=?,updated_notes=?,updated_at=? WHERE id=?').run(completed,total,JSON.stringify([...recorded]),this.now(),job.id);
       this.status(this.db.prepare('SELECT * FROM sync_jobs WHERE id=?').get(job.id));
     };
     try{
       await github.syncContents({onProgress:progress});
       if(job.source_key!==this.key())this.db.prepare("UPDATE sync_jobs SET state='cancelled',updated_at=? WHERE id=?").run(this.now(),job.id);
       else{
-        this.db.prepare("UPDATE sync_jobs SET state='succeeded',error=NULL,updated_at=? WHERE id=?").run(this.now(),job.id);
+        this.db.prepare("UPDATE sync_jobs SET state='succeeded',error=NULL,updated_notes=COALESCE(updated_notes,'[]'),updated_at=? WHERE id=?").run(this.now(),job.id);
         this.db.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').run('github_last_synced',String(this.now()));
       }
     }catch(error){

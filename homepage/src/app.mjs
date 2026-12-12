@@ -54,7 +54,7 @@ export async function createApp(config) {
   app.use((req,res,next) => {
     req.token = /(?:^|;\s*)workbench_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     req.user = store.session(req.token);
-    req.ctx = { user:req.user,store,assets,theme:/(?:^|;\s*)theme=(light|dark)(?:;|$)/.exec(req.headers.cookie || '')?.[1] || 'dark',githubInfo:()=>{const info=github.info();return {...info,status:jobs.latest()||info.status};},sourceIndex:()=>github.enabled()?github.catalog():readSourceIndex(config.contentDir) };
+    req.ctx = { user:req.user,store,assets,theme:/(?:^|;\s*)theme=(light|dark)(?:;|$)/.exec(req.headers.cookie || '')?.[1] || 'dark',githubInfo:()=>{const info=github.info();return {...info,status:jobs.decorate(jobs.latest())||info.status};},sourceIndex:()=>github.enabled()?github.catalog():readSourceIndex(config.contentDir) };
     // The pointer is tiny; each request can observe a newly exported snapshot without a rebuild.
     store.importContent(config.contentDir);
     next();
@@ -95,7 +95,7 @@ export async function createApp(config) {
     res.set({'X-Total-Count':String(result.total),'X-Page':String(result.page),'X-Total-Pages':String(result.pages)});
     res.json(result.items.map(a => ({id:a.id,title:a.title,topic:a.topic,tags:a.tags,summary:a.summary,kind:a.kind,updated:a.updated})));
   });
-  app.get('/api/admin/status',admin,(req,res) => res.json(github.enabled()?{ok:true,provider:'github',job:jobs.latest()}:store.syncStatus));
+  app.get('/api/admin/status',admin,(req,res) => res.json(github.enabled()?{ok:true,provider:'github',job:jobs.decorate(jobs.latest())}:store.syncStatus));
   app.get('/api/admin/source',admin,(req,res)=>{
     res.json(github.enabled()?github.catalog():readSourceIndex(config.contentDir));
   });

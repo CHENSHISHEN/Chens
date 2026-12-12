@@ -420,7 +420,7 @@ try {
   const completedReload=page.waitForEvent('domcontentloaded');
   store.db.prepare("UPDATE sync_jobs SET state='succeeded',completed=125 WHERE id=?").run(progressJob.id);
   await completedReload;
-  await page.locator('[data-sync-status]').filter({hasText:'知识库已同步'}).waitFor();
+  await page.locator('[data-sync-status]').filter({hasText:'已同步，更新 125 篇'}).waitFor();
 
   const dirtyJob=jobs.enqueue();store.db.prepare("UPDATE sync_jobs SET state='running',completed=20,total=125 WHERE id=?").run(dirtyJob.id);
   await page.reload();await rootCheck().waitFor();await rootCheck().check();
