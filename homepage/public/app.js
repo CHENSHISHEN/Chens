@@ -358,12 +358,12 @@ if(prose){
     const btn=document.createElement('button');btn.type='button';btn.className='img-zoom';btn.setAttribute('aria-label','放大查看图片');
     source.before(btn);btn.append(source);
   }
-  // 悬停药丸跟着光标走并限制在图内：很高的截图若把药丸放在正中，会落在首屏之外
+  // 悬停药丸跟着光标走并限制在图内（按钮占满栏宽，窄图右侧的空白不算）：很高的截图若把药丸放在正中，会落在首屏之外
   if(matchMedia('(hover:hover)').matches)document.addEventListener('pointermove',event=>{
     const btn=event.target.closest?.('.img-zoom');if(!btn)return;
-    const rect=btn.getBoundingClientRect();
-    btn.style.setProperty('--pill-x',Math.max(56,Math.min(rect.width-56,event.clientX-rect.left))+'px');
-    btn.style.setProperty('--pill-y',Math.max(28,Math.min(rect.height-28,event.clientY-rect.top))+'px');
+    const rect=btn.getBoundingClientRect(),pic=btn.querySelector('img').getBoundingClientRect();
+    btn.style.setProperty('--pill-x',(pic.left-rect.left+Math.max(56,Math.min(pic.width-56,event.clientX-pic.left)))+'px');
+    btn.style.setProperty('--pill-y',Math.max(28,Math.min(pic.height-28,event.clientY-rect.top))+'px');
   },{passive:true});
   document.addEventListener('click',event=>{
     if(box.hidden){const trigger=event.target.closest?.('.img-zoom');if(trigger)open(trigger);}
