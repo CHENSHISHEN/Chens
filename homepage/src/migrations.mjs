@@ -73,4 +73,13 @@ export function migrate(db) {
       db.exec('COMMIT');
     }catch(error){db.exec('ROLLBACK');throw error;}
   }
+  if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=6').get()){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      // 本次任务写入过正文的文章 id（JSON 数组）。NULL 表示迁移前的旧任务，没有记录。
+      db.exec('ALTER TABLE sync_jobs ADD COLUMN updated_notes TEXT');
+      db.prepare('INSERT INTO schema_migrations VALUES (6,?)').run(new Date().toISOString());
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
 }

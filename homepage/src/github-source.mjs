@@ -247,7 +247,7 @@ export class GitHubSource {
       if(!this.enabled()||key!==sourceKey(this.config()))fail('来源已切换，旧同步任务取消',409);
       // Immutable blob keys isolate old bytes even if the branch changes during a scan.
       try{await this.hydrate(this.store.article(row.id),{role:'admin'});}catch(error){if(error.status!==404)errors.push(error);}
-      completed++;onProgress({completed,total:rows.length});
+      completed++;onProgress({completed,total:rows.length,updated:row.id});
       await new Promise(resolve=>setImmediate(resolve));
     }
     // Unchanged content and topology do not require Markdown parsing or writes.

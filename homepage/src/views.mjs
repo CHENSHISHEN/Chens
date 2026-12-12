@@ -25,12 +25,19 @@ function adminSearch(base, query) {
   return `<form class="admin-search" method="get" action="${base}"><label class="sr-only" for="admin-q">筛选文章</label><input id="admin-q" class="admin-filter" name="q" value="${esc(query)}" placeholder="筛选标题或来源路径…"><button class="ghost">筛选</button>${query ? `<a href="${base}" class="muted">清除</a>` : ''}</form>`;
 }
 
+const syncLabels = { queued: '同步任务已排队', running: '正在同步知识库', failed: '本次同步失败' };
+const syncTime = value => new Date(value).toLocaleTimeString('zh-CN', { hour12:false, timeZone:'Asia/Shanghai' });
+// 状态如实说明结果：更新了几篇、是哪几篇、何时完成；一无所获时直说“已检查，源文件没有变化”。
 function syncStatus(info) {
   const job = info.status?.job || info.status || {};
-  const labels = { queued: '同步任务已排队', running: '正在同步知识库', succeeded: '知识库已同步', failed: '本次同步失败' };
-  const progress = job.total > 0 ? ` · ${job.completed || 0} / ${job.total}` : '';
-  const message = labels[job.state] || (info.status?.ok === false ? '本次同步失败' : '后台每 5 分钟检查更新，也可以手动刷新。');
-  return `<div class="sync-status${job.state === 'failed' || info.status?.ok === false ? ' sync-failed' : ''}" data-sync-status data-state="${esc(job.state || '')}" data-job-id="${esc(String(job.id || ''))}" role="status" aria-live="polite">${esc(message + progress)}${job.error ? ` · ${esc(job.error)}` : ''}</div>`;
+  const recorded = job.state === 'succeeded' && Array.isArray(job.updatedNotes);
+  const notes = recorded ? job.updatedNotes.slice(0, 20) : [];
+  const count = recorded ? job.updatedNotes.length : job.total || 0; // 旧任务没有记录篇目，只按篇数说明
+  const done = count ? `已同步，更新 ${count} 篇` : '已检查，源文件没有变化';
+  const progress = job.state === 'succeeded' || !(job.total > 0) ? '' : ` · ${job.completed || 0} / ${job.total}`;
+  const message = job.state === 'succeeded' ? done + (job.finishedAt ? ` · ${syncTime(job.finishedAt)}` : '') : syncLabels[job.state] || (info.status?.ok === false ? '本次同步失败' : '后台每 5 分钟检查更新，也可以手动刷新。');
+  const links = notes.map(n => `<a href="/notes/${esc(n.id)}" target="_blank" rel="noopener">${esc(n.title)}</a>`).join('、');
+  return `<div class="sync-status${job.state === 'failed' || info.status?.ok === false ? ' sync-failed' : ''}" data-sync-status data-state="${esc(job.state || '')}" data-job-id="${esc(String(job.id || ''))}" role="status" aria-live="polite">${esc(message + progress)}${links ? `：<span class="sync-notes">${links}</span>` : ''}${job.error ? ` · ${esc(job.error)}` : ''}</div>`;
 }
 
 // ===== Astro Devosfera 风格外壳：图标、卡片、布局、首页、列表与文章页 =====
