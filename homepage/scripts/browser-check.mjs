@@ -139,13 +139,20 @@ try {
     const marker=getComputedStyle(document.querySelector('.toc-list a.toc-current'),'::before');
     return {width:tocRect.width,gap:article.left-tocRect.right,sticky:getComputedStyle(toc).position,summaryBorder:getComputedStyle(toc.querySelector('summary')).borderTopWidth,tabIndex:toc.querySelector('summary').tabIndex,listBorder:getComputedStyle(list).borderTopWidth,listBackground:getComputedStyle(list).backgroundColor,lineWidth:getComputedStyle(list,'::before').width,markerOpacity:marker.opacity,markerColor:marker.backgroundColor,articleWidth:article.width};
   });
-  assert(Math.abs(wideToc.width-192)<0.5&&Math.abs(wideToc.gap-48)<0.5,'宽屏大纲是 192px 窄列、与正文间隔 48px（width='+wideToc.width.toFixed(0)+' gap='+wideToc.gap.toFixed(0)+'）');
-  assert(Math.abs(wideToc.articleWidth-800)<0.5,'宽屏正文保持 800px（实测 '+wideToc.articleWidth.toFixed(0)+'）');
+  assert(Math.abs(wideToc.width-192)<0.5&&Math.abs(wideToc.gap-24)<0.5,'宽屏大纲是 192px 窄列、与正文间隔 24px（width='+wideToc.width.toFixed(0)+' gap='+wideToc.gap.toFixed(0)+'）');
+  assert(wideToc.articleWidth>800,'宽屏正文吃满余量、不再固定 800px（实测 '+wideToc.articleWidth.toFixed(0)+'）');
   assert(wideToc.sticky==='sticky','宽屏大纲列粘性停留');
   assert(wideToc.summaryBorder==='0px'&&wideToc.listBorder==='0px'&&wideToc.listBackground==='rgba(0, 0, 0, 0)','宽屏大纲没有面板边框和底色');
   assert(wideToc.lineWidth==='1px','宽屏目录是一条 1px 细竖线');
   assert.equal(wideToc.tabIndex,-1,'宽屏表头不是可聚焦的开关');
   assert(wideToc.markerOpacity==='1'&&wideToc.markerColor==='rgb(234, 180, 100)','当前位置带琥珀色标记');
+  // 宽屏布局矩阵（bug 第 11 条）：左间距/目录宽/目录→正文间距/正文宽，在三个典型宽度下实测；1360 以下回到居中 800。
+  const EXPECT={1660:[54,192,24,874],1920:[54,192,24,874],1366:[48,192,24,816]};
+  for(const [w,h] of Object.keys(EXPECT).map(Number).map(w=>[w,w===1366?768:900])){
+    await page.setViewportSize({width:w,height:h});await page.evaluate(()=>scrollTo(0,0));await page.waitForTimeout(120);
+    const m=await page.evaluate(()=>{const g=s=>document.querySelector(s).getBoundingClientRect();const toc=g('.reading-toc'),rd=g('.reading'),sb=g('.space-sidebar');return [Math.round(toc.left-sb.right),Math.round(toc.width),Math.round(rd.left-toc.right),Math.round(rd.width)]});
+    assert(JSON.stringify(m)===JSON.stringify(EXPECT[w]),'宽屏 '+w+' 布局是 左'+EXPECT[w][0]+'/目录'+EXPECT[w][1]+'/间距'+EXPECT[w][2]+'/正文'+EXPECT[w][3]+'（实测 '+m.join('/')+'）');
+  }
   await page.goto(url+'/login');const pageLogin=page.locator('.auth [data-login]');await pageLogin.getByLabel('用户名',{exact:true}).fill('tester');await pageLogin.getByLabel('密码',{exact:true}).fill('isolated-browser-test-password');await pageLogin.getByRole('button',{name:'登录 →',exact:true}).click();await page.waitForURL(url+'/');
   await page.goto(url+'/admin');await page.locator('.article-row').first().waitFor();assert.equal(await page.locator('.article-row').count(),3);
   const row=page.locator('.article-row').first();await row.locator('[name=published]').uncheck();await row.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('status').filter({hasText:'已保存'}).waitFor();

@@ -362,8 +362,8 @@ kbd {
   display: flex;
   align-items: center;
   position: relative;
-  font-size: 13px;
-  color: var(--muted);
+  font-size: 15px;
+  color: color-mix(in srgb, var(--muted) 65%, var(--text));
   transition: color 0.2s;
 }
 .desktop-nav > a:hover,
@@ -475,36 +475,12 @@ kbd {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 34px 7px;
-}
-.profile-avatar {
-  position: relative;
-  width: 41px;
-  height: 41px;
-  border: 1px solid #ad8b5955;
-  background: linear-gradient(140deg, #b5925930, #b5925908);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 22px "Cascadia Code","SFMono-Regular",Consolas,ui-monospace,monospace;
-  color: var(--accent);
-}
-.profile-avatar span {
-  font-size: 16px;
-}
-.profile-avatar i {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--bg);
-  background: var(--green);
-  border-radius: 50%;
+  margin: 0 0 34px 10px;
 }
 .sidebar-profile strong {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 16px;
   letter-spacing: 0.02em;
 }
@@ -639,11 +615,8 @@ kbd {
   font-size: 10px;
   color: var(--muted);
 }
-.topline-slash {
-  padding: 0 9px;
-  opacity: 0.4;
-}
 .page-topline > .mono {
+  margin-left: auto;
   font-size: 9px;
   letter-spacing: 1.2px;
 }
@@ -850,24 +823,6 @@ kbd {
 }
 .terminal-bottom > span:last-child {
   margin-left: auto;
-}
-.hero-orbit {
-  position: absolute;
-  right: -17px;
-  top: 11px;
-  width: 26px;
-  height: 26px;
-  border: 1px solid #eab46450;
-  border-radius: 50%;
-  z-index: -1;
-}
-.hero-orbit:after {
-  content: "+";
-  color: var(--accent);
-  font-size: 15px;
-  position: absolute;
-  left: -11px;
-  bottom: -8px;
 }
 .module-grid {
   display: grid;
@@ -1532,12 +1487,6 @@ kbd {
     margin-top: 22px;
     font-size: 9px;
   }
-.hero-orbit {
-    right: 0;
-    top: 30px;
-    width: 19px;
-    height: 19px;
-  }
 .module-grid {
     margin-top: 4px;
   }
@@ -1857,19 +1806,19 @@ html{scroll-behavior:smooth}
 .toc-list a.toc-current{color:var(--accent);font-weight:500}
 .toc-list a.toc-current::before{opacity:1}
 @media(min-width:1360px){
-  /* 主栏放得下「192 目录 + 48 间距 + 800 正文」时：目录列固定 192、正文列贴着右缘（正文 800px 不再收窄），
+  /* 主栏够宽时：目录列固定 192、间距 24，余量全部给正文（不设 800 上限），
      阅读时目录粘性停留，标题多时列表内部滚动；表头压成一行小字，不再是一块面板 */
-  .reading-layout{display:grid;grid-template-columns:192px minmax(0,800px);column-gap:48px;justify-content:end;align-items:start}
+  .reading-layout{display:grid;grid-template-columns:192px minmax(0,1fr);column-gap:24px;justify-content:end;align-items:start}
   .reading-layout .reading-toc{position:sticky;top:94px;align-self:start;margin:36px 0 0}
-  .reading-layout .reading{margin:32px 0 0} /* 去掉基础样式的左右 auto 边距：grid 项有 auto 边距会放弃拉伸，短文会缩成 max-content 悬在轨道中间 */
-  .reading-layout .reading-toc summary{height:18px;margin:0 0 10px;padding:0 8px 0 20px;font-size:11px;cursor:default;pointer-events:none;border:0;border-radius:0;background:none}
+  .reading-layout .reading{margin:32px 0 0;max-width:none} /* 吃满 1fr 轨道：去基础样式的 800px 上限与 auto 边距，grid 项有 auto 边距会放弃拉伸 */
+  .reading-layout .reading-toc summary{height:18px;margin:0 0 10px;padding:0 6px 0 14px;font-size:11px;cursor:default;pointer-events:none;border:0;border-radius:0;background:none}
   .reading-layout .reading-toc[open] summary{border-radius:0}
   .reading-layout .reading-toc summary::after{content:none}
   .reading-layout .toc-list{max-height:calc(100vh - 176px);padding:0 0 6px;border:0;border-radius:0;background:none;overflow:auto;scrollbar-width:none}
   .reading-layout .toc-list::-webkit-scrollbar{display:none}
   .reading-layout .toc-list::before{left:4px}
-  .reading-layout .toc-list a{padding:5px 8px 5px 20px}
-  .reading-layout .toc-list li.toc-l3 a{padding-left:34px}
+  .reading-layout .toc-list a{padding:5px 6px 5px 14px}
+  .reading-layout .toc-list li.toc-l3 a{padding-left:28px}
   .reading-layout .toc-list a::before{left:3px}
 }
 /* ===== 无权访问页（知识库守门小花园）：专门设计的柔光面板 + 纯 SVG/CSS 动画，配色走主题变量，深浅主题都成立 ===== */
@@ -2010,4 +1959,32 @@ html[data-theme=light] .tools-root .form-message[data-error]{color:#b3261e}
   .tool-grid,.tool-grid-wide{grid-template-columns:minmax(0,1fr);gap:18px}
   .pdma-row{grid-template-columns:1fr}
   .pdma-ops{justify-content:flex-start}
+}
+
+/* ===== 文章图片灯箱（bug 第 12 条）：正文图片包进 .img-zoom 按钮，悬停药丸提示；.img-lightbox 全屏遮罩 ===== */
+.prose .img-zoom{position:relative;display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;border-radius:8px}
+.prose .img-zoom img{display:block}
+.prose .img-zoom::after{content:'点击放大';position:absolute;left:var(--pill-x,50%);top:var(--pill-y,50%);transform:translate(-50%,-50%);padding:7px 14px;border-radius:999px;font-size:12px;color:var(--text);background:color-mix(in srgb,var(--bg) 62%,transparent);border:1px solid var(--line);backdrop-filter:blur(6px);opacity:0;transition:opacity .15s;pointer-events:none}
+.prose .img-zoom:hover::after,.prose .img-zoom:focus-visible::after{opacity:1}
+.prose .img-zoom:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.img-lightbox{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:36px 48px 120px;background:color-mix(in srgb,var(--bg) 72%,transparent);backdrop-filter:blur(6px)}
+.img-lightbox[hidden]{display:none}
+.lb-stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;cursor:grab}
+.lb-stage:active{cursor:grabbing}
+.lb-img{max-width:none;transform:translate(var(--lb-x,0px),var(--lb-y,0px)) scale(var(--lb-scale,1));user-select:none;-webkit-user-drag:none;will-change:transform;border-radius:4px}
+.lb-img.lb-loading{visibility:hidden}
+.lb-close{position:absolute;top:16px;right:16px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:color-mix(in srgb,var(--panel) 88%,transparent);color:var(--text);font-size:15px;cursor:pointer}
+.lb-close:hover{border-color:var(--accent);color:var(--accent)}
+.lb-bar{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(6px);box-shadow:0 4px 18px #0002}
+.lb-bar button{min-width:36px;height:36px;padding:0 8px;border-radius:999px;border:0;background:none;color:var(--muted);font-size:13px;cursor:pointer}
+.lb-bar button:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.lb-pct{min-width:44px;text-align:center;font-size:12px;color:var(--text)}
+.lb-hint{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:4px 12px;border-radius:999px;font-size:11px;color:var(--muted);background:color-mix(in srgb,var(--bg) 55%,transparent);pointer-events:none}
+@media(max-width:720px){
+  .img-lightbox{padding:44px 16px 132px}
+  .lb-close{top:10px;right:10px;width:44px;height:44px}
+  .lb-bar{bottom:34px;gap:2px;padding:6px}
+  .lb-bar button{min-width:44px;height:44px;font-size:14px}
+  .lb-pct{min-width:46px}
+  .lb-hint{bottom:6px}
 }
