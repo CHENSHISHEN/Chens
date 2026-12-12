@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test';
 import { createApp } from '../src/app.mjs';
 import { catalog, exportContent } from '../src/publisher.mjs';
 import { sourceKey } from '../src/github-source.mjs';
+import { hash } from '../src/common.mjs';
 
 const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'workbench-browser-'));
 const port=Number(process.env.QA_PORT || 14310);
@@ -45,6 +46,15 @@ try {
     });
   }
   await attach(context);
+  // 灯箱夹具：一张 1200×900 的合成图（现截图得到，内容是固定文字）挂到「欢迎来到数字花园」末尾，走和真实附件一样的 /media 路由。
+  const fixturePage=await context.newPage();await fixturePage.setViewportSize({width:1200,height:900});
+  await fixturePage.setContent('<body style="margin:0;height:900px;background:#3a2f55;color:#eee;font:48px system-ui;display:grid;place-items:center">灯箱夹具 1200 × 900</body>');
+  const fixturePng=await fixturePage.screenshot();await fixturePage.close();
+  const lightboxArticle=store.article(store.db.prepare('SELECT id FROM articles WHERE title=?').get('示例｜欢迎来到数字花园').id);
+  const lightboxAsset=hash(fixturePng);
+  store.db.prepare('INSERT INTO assets(id,name,mime,bytes,width,height) VALUES (?,?,?,?,?,?)').run(lightboxAsset,'lightbox-fixture.png','image/png',fixturePng,1200,900);
+  store.db.prepare('INSERT INTO article_assets VALUES (?,?)').run(lightboxArticle.id,lightboxAsset);
+  store.db.prepare('UPDATE articles SET body=?,refs=? WHERE id=?').run(lightboxArticle.body+'\n\n![[lightbox-fixture.png]]\n',JSON.stringify({...lightboxArticle.refs,'lightbox-fixture.png':{kind:'asset',id:lightboxAsset}}),lightboxArticle.id);
   const page=await context.newPage();
   const overflow=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'页面横向溢出：'+page.url());
   // 页头标志：c_ 由内联 SVG 绘制，每条笔画都要完整落在方框内（距边框内沿 ≥ 2px），桌面与手机视口各量一次。
@@ -120,6 +130,54 @@ try {
   const narrowHeadingTop=await page.evaluate(()=>document.querySelector('.prose > h2[id]').getBoundingClientRect().top);
   assert(narrowHeadingTop>=78,'收起后落点不被固定页头盖住（top='+narrowHeadingTop.toFixed(0)+'）');
   await page.setViewportSize({width:1440,height:1080});
+  // ===== 文章图片灯箱：点图片本身不关，点暗区和最外圈留白都关；拖完松手不关，拖完再点照常关；工具条（含控件之间的底色）和 ✕ 不算「图片以外」。
+  // 鼠标一轮、手机触摸一轮（CDP：touchStart/touchMove 列出全部手指，touchEnd 带空数组 = 全部松开）；键盘在鼠标轮后面测。
+  const lbShown=pg=>pg.evaluate(()=>!document.querySelector('.img-lightbox').hidden);
+  const lbPct=pg=>pg.locator('.lb-pct').textContent();
+  const lbView=pg=>pg.evaluate(()=>['--lb-scale','--lb-x','--lb-y'].map(k=>document.querySelector('.lb-img').style.getPropertyValue(k)).join(' '));
+  // 各区域的整数坐标，都按实测矩形算：图片取舞台内可见部分的中心，暗区取舞台内图片外的中心（桌面在左右、手机在上下）
+  const lbPoints=pg=>pg.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),mid=(a,b)=>Math.round((a+b)/2),box=r('.img-lightbox'),stage=r('.lb-stage'),img=r('.lb-img'),bar=r('.lb-bar'),center=s=>{const q=r(s);return [mid(q.left,q.right),mid(q.top,q.bottom)];};return {image:[mid(Math.max(stage.left,img.left),Math.min(stage.right,img.right)),mid(Math.max(stage.top,img.top),Math.min(stage.bottom,img.bottom))],dark:img.left-stage.left>=12?[mid(stage.left,img.left),mid(stage.top,stage.bottom)]:[mid(stage.left,stage.right),mid(stage.top,img.top)],pad:[mid(box.left,stage.left),mid(stage.top,stage.bottom)],padTop:[mid(stage.left,stage.right),mid(box.top,stage.top)],padBottom:[mid(box.left,bar.left),mid(stage.bottom,box.bottom)],bar:[Math.round(bar.left+5),mid(bar.top,bar.bottom)],close:center('.lb-close'),plus:center('[data-lb="in"]'),pixel:center('[data-lb="pixel"]'),fit:center('[data-lb="fit"]')};});
+  // input：open 打开灯箱；click(p) 点一下；move(p,d) 按住横向移动 d 像素再松开
+  async function checkLightbox(pg,input,label){
+    await pg.goto(url+'/notes/'+lightboxArticle.id);await pg.locator('.prose .img-zoom').waitFor();
+    assert.equal(await pg.locator('.prose .img-zoom').count(),1,label+'正文图片包成放大按钮');
+    const open=async()=>{if(await lbShown(pg))return;await input.open();await pg.waitForSelector('.img-lightbox:not([hidden])');await pg.waitForFunction(()=>{const i=document.querySelector('.lb-img');return i.naturalWidth&&!i.classList.contains('lb-loading');});};
+    await open();const p=await lbPoints(pg),fit=await lbPct(pg),view=await lbView(pg);
+    await input.click(p.image);assert(await lbShown(pg),label+'点图片本身不关闭');assert.equal(await lbView(pg),view,label+'点图片后缩放和位置不变');
+    await input.move(p.image,1);assert(await lbShown(pg),label+'按住图片移动 1px 松开不关闭');
+    await input.move(p.image,120);assert(await lbShown(pg),label+'按住图片拖 120px 松开不关闭');
+    await input.click(p.dark);assert(!await lbShown(pg),label+'拖完再点暗区照常关闭');
+    await open();await input.click(p.dark);assert(!await lbShown(pg),label+'点暗区关闭');
+    for(const[name,point]of[['左',p.pad],['顶',p.padTop],['底部工具条左侧',p.padBottom]]){await open();await input.click(point);assert(!await lbShown(pg),label+'点外圈留白（'+name+'）关闭');}
+    await open();await input.click(p.pixel);assert(await lbShown(pg),label+'点「1:1」放大不关闭');await input.click(p.pad);assert(!await lbShown(pg),label+'图片放大到超出舞台后，点外圈留白照样关闭');
+    await open();await input.click(p.bar);assert(await lbShown(pg),label+'点工具条控件之间的底色不关闭');
+    const before=await lbPct(pg);await input.click(p.plus);assert(await lbShown(pg)&&parseInt(await lbPct(pg))>parseInt(before),label+'点工具条「+」放大且不关闭');
+    await input.click(p.pixel);await input.click(p.fit);assert(await lbShown(pg)&&await lbPct(pg)===fit,label+'点「1:1」「适应」各管各的，不关闭');
+    if(input.extra)await input.extra(open,p);
+    await open();await pg.evaluate(()=>{window.__lbFocus=0;document.querySelector('.prose .img-zoom').addEventListener('focus',()=>window.__lbFocus++);});
+    await input.click(p.close);assert(!await lbShown(pg),label+'点右上角 ✕ 关闭');assert.equal(await pg.evaluate(()=>window.__lbFocus),1,label+'点 ✕ 只关闭一次');
+  }
+  await checkLightbox(page,{open:()=>page.locator('.prose .img-zoom').click(),click:p=>page.mouse.click(...p),move:async(p,d)=>{await page.mouse.move(...p);await page.mouse.down();await page.mouse.move(p[0]+d,p[1],{steps:Math.min(d,12)});await page.mouse.up();}},'桌面：');
+  // 键盘：放大按钮上回车打开，焦点落在 ✕；Tab 依次到四个控件，控件上回车、空格生效且不关闭；Esc 关闭；✕ 上空格关闭且只一次。
+  await page.locator('.prose .img-zoom').focus();await page.keyboard.press('Enter');await page.waitForSelector('.img-lightbox:not([hidden])');
+  assert.equal(await page.evaluate(()=>document.activeElement.className),'lb-close','回车打开灯箱后焦点在 ✕');
+  const tabbed=[];for(let i=0;i<4;i++){await page.keyboard.press('Tab');tabbed.push(await page.evaluate(()=>document.activeElement.dataset.lb||''));}
+  assert.deepEqual(tabbed,['out','in','pixel','fit'],'Tab 依次到工具条的 −、+、1:1、适应');
+  await page.focus('[data-lb="in"]');const start=await lbPct(page);await page.keyboard.press('Enter');const enter=await lbPct(page);await page.keyboard.press('Space');const space=await lbPct(page);
+  assert(await lbShown(page)&&enter!==start&&space!==enter,'控件上回车、空格都生效且不关闭（'+start+'→'+enter+'→'+space+'）');
+  await page.keyboard.press('Escape');assert(!await lbShown(page),'Esc 关闭');
+  await page.locator('.prose .img-zoom').focus();await page.keyboard.press('Space');await page.waitForSelector('.img-lightbox:not([hidden])');
+  await page.evaluate(()=>{window.__lbKeyFocus=0;document.querySelector('.prose .img-zoom').addEventListener('focus',()=>window.__lbKeyFocus++);});
+  await page.keyboard.press('Space');assert(!await lbShown(page)&&await page.evaluate(()=>window.__lbKeyFocus)===1,'✕ 上按空格关闭且只关闭一次');
+  const touch=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});await attach(touch);const touchPage=await touch.newPage();
+  const cdp=await touch.newCDPSession(touchPage);
+  const send=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  const tap=async p=>{await send('touchStart',[{id:1,x:p[0],y:p[1]}]);await send('touchEnd',[]);};
+  const drag=async(p,d)=>{await send('touchStart',[{id:1,x:p[0],y:p[1]}]);for(let i=1;i<=d;i++)await send('touchMove',[{id:1,x:p[0]+i,y:p[1]}]);await send('touchEnd',[]);};
+  // 触摸拖完、捏完没有 click，「拖动过」的标记会留到下一次按下；之后点不经过舞台的外圈留白也要照常关闭
+  const afterGesture=async(open,p)=>{await open();const c=p.image;await send('touchStart',[{id:1,x:c[0]-40,y:c[1]},{id:2,x:c[0]+40,y:c[1]}]);for(let i=1;i<=10;i++)await send('touchMove',[{id:1,x:c[0]-40-5*i,y:c[1]},{id:2,x:c[0]+40+5*i,y:c[1]}]);await send('touchEnd',[]);assert(await lbShown(touchPage),'手机：双指捏合不关闭');await tap(p.pad);assert(!await lbShown(touchPage),'手机：捏完再点外圈留白照常关闭');await open();await drag(p.image,120);await tap(p.pad);assert(!await lbShown(touchPage),'手机：拖完再点外圈留白照常关闭');};
+  await checkLightbox(touchPage,{open:()=>touchPage.locator('.prose .img-zoom').tap(),click:tap,move:drag,extra:afterGesture},'手机：');
+  await touchPage.close();await touch.close();
   // 文章大纲：只列文章自己的标题（嵌入文章的标题不算），点击定位不被页头盖住，滚动高亮当前小节。
   await page.goto(url+'/notes/'+copyNote);await page.locator('.prose').waitFor();
   assert.equal(await page.locator('.toc-list a').count(),1,'大纲只含文章自己的标题');

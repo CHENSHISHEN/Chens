@@ -436,8 +436,21 @@ if(prose){
   };
   stage.addEventListener('pointerup',drop);
   stage.addEventListener('pointercancel',drop);
-  stage.addEventListener('click',event=>{
-    if(moved){moved=false;return;} // 拖完松手产生的 click 不当「点遮罩关闭」
-    if(event.target===stage||event.target===box)close();
+  // 点击关闭：监听挂在整个预览层上，舞台里的暗区和最外圈留白（box 的内边距）的点击都到这里。
+  // 按下时按坐标记下按在哪，不看事件目标：松手后的 click 目标已被指针捕获改成舞台，分不出图片和暗区；
+  // 触摸还会被浏览器吸附到旁边带监听器的目标上，手机左右 16px 的留白会被算成点到图片。
+  // 按在图片露出来的部分上不关（超出舞台的部分被裁掉、点不到），按在别处都关；工具条和 ✕ 各有各的处理，不在此列
+  let inStage=false,onImage=false;
+  box.addEventListener('pointerdown',event=>{
+    const s=stage.getBoundingClientRect(),i=img.getBoundingClientRect(),x=event.clientX,y=event.clientY;
+    inStage=x>=s.left&&x<s.right&&y>=s.top&&y<s.bottom;
+    onImage=inStage&&x>=Math.max(i.left,s.left)&&x<Math.min(i.right,s.right)&&y>=Math.max(i.top,s.top)&&y<Math.min(i.bottom,s.bottom);
+  });
+  box.addEventListener('click',event=>{
+    if(event.target.closest?.('.lb-bar,.lb-close'))return;
+    // 拖完松手产生的 click 不当「点图片以外关闭」。按在舞台里的才会拖动；触摸拖完没有 click，标记会留到下一次按下，所以舞台外的点击不看它
+    if(inStage&&moved){moved=false;return;}
+    if(onImage)return;
+    close();
   });
 }
