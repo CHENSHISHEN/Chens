@@ -49,7 +49,7 @@ test('大纲只列文章自己的标题：嵌入文章的标题与被隐藏的�
   const bodyOf=selector=>css.split(selector.replace(/\s+/g,'')+'{')[1]?.split('}')[0]||'';
   assert(css.includes('.proseh2[id],.proseh3[id]{scroll-margin-top:96px}'),'锚点定位为固定页头预留偏移');
   const layoutRule=bodyOf('.reading-layout');
-  assert(layoutRule.startsWith('display:grid;grid-template-columns:192pxminmax(0,800px);column-gap:48px;justify-content:end'),'宽屏下大纲是 192px 细线列、正文列贴右缘且保持 800px');
+  assert(layoutRule.startsWith('display:grid;grid-template-columns:192pxminmax(0,1fr);column-gap:24px;justify-content:end'),'宽屏下大纲是 192px 细线列、间距 24px、余量全部给正文列');
   const wideToc=bodyOf('.reading-layout.reading-toc');
   assert(wideToc.includes('position:sticky;top:94px')&&wideToc.includes('margin:36px00'),'宽屏大纲列在文章左上角粘性停留');
   const wideSummary=bodyOf('.reading-layout.reading-tocsummary');

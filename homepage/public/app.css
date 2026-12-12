@@ -1806,19 +1806,19 @@ html{scroll-behavior:smooth}
 .toc-list a.toc-current{color:var(--accent);font-weight:500}
 .toc-list a.toc-current::before{opacity:1}
 @media(min-width:1360px){
-  /* 主栏放得下「192 目录 + 48 间距 + 800 正文」时：目录列固定 192、正文列贴着右缘（正文 800px 不再收窄），
+  /* 主栏够宽时：目录列固定 192、间距 24，余量全部给正文（不设 800 上限），
      阅读时目录粘性停留，标题多时列表内部滚动；表头压成一行小字，不再是一块面板 */
-  .reading-layout{display:grid;grid-template-columns:192px minmax(0,800px);column-gap:48px;justify-content:end;align-items:start}
+  .reading-layout{display:grid;grid-template-columns:192px minmax(0,1fr);column-gap:24px;justify-content:end;align-items:start}
   .reading-layout .reading-toc{position:sticky;top:94px;align-self:start;margin:36px 0 0}
-  .reading-layout .reading{margin:32px 0 0} /* 去掉基础样式的左右 auto 边距：grid 项有 auto 边距会放弃拉伸，短文会缩成 max-content 悬在轨道中间 */
-  .reading-layout .reading-toc summary{height:18px;margin:0 0 10px;padding:0 8px 0 20px;font-size:11px;cursor:default;pointer-events:none;border:0;border-radius:0;background:none}
+  .reading-layout .reading{margin:32px 0 0;max-width:none} /* 吃满 1fr 轨道：去基础样式的 800px 上限与 auto 边距，grid 项有 auto 边距会放弃拉伸 */
+  .reading-layout .reading-toc summary{height:18px;margin:0 0 10px;padding:0 6px 0 14px;font-size:11px;cursor:default;pointer-events:none;border:0;border-radius:0;background:none}
   .reading-layout .reading-toc[open] summary{border-radius:0}
   .reading-layout .reading-toc summary::after{content:none}
   .reading-layout .toc-list{max-height:calc(100vh - 176px);padding:0 0 6px;border:0;border-radius:0;background:none;overflow:auto;scrollbar-width:none}
   .reading-layout .toc-list::-webkit-scrollbar{display:none}
   .reading-layout .toc-list::before{left:4px}
-  .reading-layout .toc-list a{padding:5px 8px 5px 20px}
-  .reading-layout .toc-list li.toc-l3 a{padding-left:34px}
+  .reading-layout .toc-list a{padding:5px 6px 5px 14px}
+  .reading-layout .toc-list li.toc-l3 a{padding-left:28px}
   .reading-layout .toc-list a::before{left:3px}
 }
 /* ===== 无权访问页（知识库守门小花园）：专门设计的柔光面板 + 纯 SVG/CSS 动画，配色走主题变量，深浅主题都成立 ===== */
