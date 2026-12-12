@@ -362,8 +362,8 @@ kbd {
   display: flex;
   align-items: center;
   position: relative;
-  font-size: 13px;
-  color: var(--muted);
+  font-size: 15px;
+  color: color-mix(in srgb, var(--muted) 65%, var(--text));
   transition: color 0.2s;
 }
 .desktop-nav > a:hover,
@@ -475,36 +475,12 @@ kbd {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 34px 7px;
-}
-.profile-avatar {
-  position: relative;
-  width: 41px;
-  height: 41px;
-  border: 1px solid #ad8b5955;
-  background: linear-gradient(140deg, #b5925930, #b5925908);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 22px "Cascadia Code","SFMono-Regular",Consolas,ui-monospace,monospace;
-  color: var(--accent);
-}
-.profile-avatar span {
-  font-size: 16px;
-}
-.profile-avatar i {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--bg);
-  background: var(--green);
-  border-radius: 50%;
+  margin: 0 0 34px 10px;
 }
 .sidebar-profile strong {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 16px;
   letter-spacing: 0.02em;
 }
@@ -639,11 +615,8 @@ kbd {
   font-size: 10px;
   color: var(--muted);
 }
-.topline-slash {
-  padding: 0 9px;
-  opacity: 0.4;
-}
 .page-topline > .mono {
+  margin-left: auto;
   font-size: 9px;
   letter-spacing: 1.2px;
 }
@@ -850,24 +823,6 @@ kbd {
 }
 .terminal-bottom > span:last-child {
   margin-left: auto;
-}
-.hero-orbit {
-  position: absolute;
-  right: -17px;
-  top: 11px;
-  width: 26px;
-  height: 26px;
-  border: 1px solid #eab46450;
-  border-radius: 50%;
-  z-index: -1;
-}
-.hero-orbit:after {
-  content: "+";
-  color: var(--accent);
-  font-size: 15px;
-  position: absolute;
-  left: -11px;
-  bottom: -8px;
 }
 .module-grid {
   display: grid;
@@ -1531,12 +1486,6 @@ kbd {
 .hero-footnote {
     margin-top: 22px;
     font-size: 9px;
-  }
-.hero-orbit {
-    right: 0;
-    top: 30px;
-    width: 19px;
-    height: 19px;
   }
 .module-grid {
     margin-top: 4px;
